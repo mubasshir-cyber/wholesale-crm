@@ -339,60 +339,7 @@ export default function TransactionsPage() {
         />
       ) : (
         <Card className="overflow-hidden">
-          {/* Mobile Card List */}
-          <div className="divide-y divide-[#E2E8F0] md:hidden">
-            {paginated.map((tx) => (
-              <div key={tx.id} className="p-4 space-y-1.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Badge
-                      variant={
-                        tx.type === "sale"
-                          ? "sales"
-                          : tx.type === "expense"
-                            ? "expense"
-                            : "default"
-                      }
-                    >
-                      {tx.type === "sale"
-                        ? "Sale"
-                        : tx.type === "purchase"
-                          ? "Purchase"
-                          : "Expense"}
-                    </Badge>
-                    <p className="truncate text-sm font-semibold text-[#0F172A]">
-                      {tx.title}
-                    </p>
-                  </div>
-                  <span
-                    className={`shrink-0 text-sm font-bold tabular-nums ${
-                      tx.type === "sale"
-                        ? "text-[#16A34A]"
-                        : tx.type === "expense"
-                          ? "text-[#F59E0B]"
-                          : "text-[#2563EB]"
-                    }`}
-                  >
-                    {formatINR(tx.amount)}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-xs text-[#64748B]">
-                  <span>
-                    {formatDisplayDate(tx.date)} · {tx.detail}
-                  </span>
-                  {tx.pcs !== null && (
-                    <span className="font-medium text-[#0F172A]">
-                      {formatNumber(tx.pcs)} PCS
-                    </span>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Desktop Table */}
-          <div className="hidden md:block">
-            <Table>
+          <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>
@@ -469,7 +416,6 @@ export default function TransactionsPage() {
               ))}
             </TableBody>
           </Table>
-          </div>
 
           <DataPagination
             page={currentPage}

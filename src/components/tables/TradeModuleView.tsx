@@ -562,74 +562,7 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
         />
       ) : (
         <Card className="overflow-hidden">
-          {/* Mobile Card List */}
-          <div className="divide-y divide-[#E2E8F0] md:hidden">
-            {paginatedRecords.map((item) => {
-              const id = isPurchase
-                ? (item as Purchase).purchase_id
-                : (item as Sale).sale_id;
-              const rate = isPurchase
-                ? (item as Purchase).purchase_rate
-                : (item as Sale).sale_rate;
-
-              return (
-                <div key={id} className="p-4 space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-[#0F172A]">
-                        {item.product_name || "—"}
-                      </p>
-                      <p className="text-xs text-[#64748B]">
-                        {formatDisplayDate(item.date)}
-                      </p>
-                    </div>
-                    <span
-                      className={`shrink-0 text-sm font-bold tabular-nums ${
-                        isPurchase ? "text-[#2563EB]" : "text-[#16A34A]"
-                      }`}
-                    >
-                      {formatINR(item.total_amount)}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between text-xs text-[#475569]">
-                    <span>
-                      Rate: {formatINR(rate)} × {formatNumber(item.pcs)} PCS
-                    </span>
-                    <div className="inline-flex items-center gap-1">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => openEditDialog(item)}
-                        title={`Edit ${singular}`}
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => setDeleteTarget(item)}
-                        title={`Delete ${singular}`}
-                        className="hover:bg-[#FEF2F2] hover:text-[#EF4444]"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                  </div>
-
-                  {item.notes && (
-                    <p className="text-xs text-[#64748B] truncate">
-                      {item.notes}
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Desktop Table */}
-          <div className="hidden md:block">
-            <Table>
+          <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>
@@ -715,7 +648,6 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
               })}
             </TableBody>
           </Table>
-          </div>
 
           <DataPagination
             page={currentPage}

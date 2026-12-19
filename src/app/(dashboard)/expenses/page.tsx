@@ -434,57 +434,7 @@ export default function ExpensesPage() {
         />
       ) : (
         <Card className="overflow-hidden">
-          {/* Mobile Card List */}
-          <div className="divide-y divide-[#E2E8F0] md:hidden">
-            {paginatedExpenses.map((item) => (
-              <div key={item.expense_id} className="p-4 space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-[#0F172A]">
-                      {item.description || "—"}
-                    </p>
-                    <p className="text-xs text-[#64748B]">
-                      {formatDisplayDate(item.date)}
-                      {item.payment_method ? ` · ${item.payment_method}` : ""}
-                    </p>
-                  </div>
-                  <span className="shrink-0 text-sm font-bold text-[#F59E0B] tabular-nums">
-                    {formatINR(item.amount)}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <div>
-                    {item.category ? (
-                      <Badge variant="expense">{item.category}</Badge>
-                    ) : null}
-                  </div>
-                  <div className="inline-flex items-center gap-1">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => openEditDialog(item)}
-                      title="Edit Expense"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => setDeleteTarget(item)}
-                      title="Delete Expense"
-                      className="hover:bg-[#FEF2F2] hover:text-[#EF4444]"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Desktop Table */}
-          <div className="hidden md:block">
-            <Table>
+          <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>
@@ -557,7 +507,6 @@ export default function ExpensesPage() {
               ))}
             </TableBody>
           </Table>
-          </div>
 
           <DataPagination
             page={currentPage}

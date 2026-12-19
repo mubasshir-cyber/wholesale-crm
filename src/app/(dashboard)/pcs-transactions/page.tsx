@@ -321,45 +321,7 @@ export default function PcsTransactionsPage() {
         />
       ) : (
         <Card className="overflow-hidden">
-          {/* Mobile Card List */}
-          <div className="divide-y divide-[#E2E8F0] md:hidden">
-            {paginated.map((tx) => (
-              <div key={tx.id} className="p-4 space-y-1.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Badge variant={tx.type === "sale" ? "sales" : "default"}>
-                      {tx.type === "purchase" ? "Buy (+)" : "Sell (-)"}
-                    </Badge>
-                    <p className="truncate text-sm font-semibold text-[#0F172A]">
-                      {tx.productName}
-                    </p>
-                  </div>
-                  <span
-                    className={`shrink-0 text-sm font-bold tabular-nums ${
-                      tx.pcsChange >= 0 ? "text-[#2563EB]" : "text-[#16A34A]"
-                    }`}
-                  >
-                    {tx.pcsChange >= 0
-                      ? `+${formatNumber(tx.pcsChange)}`
-                      : formatNumber(tx.pcsChange)}{" "}
-                    PCS
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-xs text-[#64748B]">
-                  <span>
-                    {formatDisplayDate(tx.date)} · {formatINR(tx.amount)}
-                  </span>
-                  <span className="font-semibold text-[#0F172A] tabular-nums">
-                    Bal: {formatNumber(tx.runningBalance)} PCS
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Desktop Table */}
-          <div className="hidden md:block">
-            <Table>
+          <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>
@@ -423,7 +385,6 @@ export default function PcsTransactionsPage() {
               ))}
             </TableBody>
           </Table>
-          </div>
 
           <DataPagination
             page={currentPage}
