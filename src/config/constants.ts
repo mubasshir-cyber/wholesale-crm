@@ -72,7 +72,8 @@ export const SHEET_HEADERS = {
 } as const;
 
 export const DEFAULT_SETTINGS = {
-  business_name: "Wholesale Business",
+  business_name: "ZR Collection",
+  logo_url: "/logo.svg",
   currency: DEFAULT_CURRENCY,
   currency_symbol: DEFAULT_CURRENCY_SYMBOL,
   timezone: DEFAULT_TIMEZONE,

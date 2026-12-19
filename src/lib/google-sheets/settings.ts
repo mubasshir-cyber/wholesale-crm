@@ -44,6 +44,7 @@ function rowsToSettings(rows: string[][]): AppSettings {
 
   return {
     business_name: map.get("business_name") || DEFAULT_SETTINGS.business_name,
+    logo_url: map.get("logo_url") || DEFAULT_SETTINGS.logo_url,
     currency: map.get("currency") || DEFAULT_CURRENCY,
     currency_symbol: map.get("currency_symbol") || DEFAULT_CURRENCY_SYMBOL,
     timezone: map.get("timezone") || DEFAULT_TIMEZONE,
@@ -61,6 +62,7 @@ export async function getSettings(): Promise<AppSettings> {
       if (recheck.length === 0) {
         const entries: [string, string][] = [
           ["business_name", DEFAULT_SETTINGS.business_name],
+          ["logo_url", DEFAULT_SETTINGS.logo_url],
           ["currency", DEFAULT_SETTINGS.currency],
           ["currency_symbol", DEFAULT_SETTINGS.currency_symbol],
           ["timezone", DEFAULT_SETTINGS.timezone],
@@ -82,6 +84,7 @@ export async function getSettings(): Promise<AppSettings> {
 
 export async function updateSettings(partial: {
   business_name?: string;
+  logo_url?: string;
   expense_categories?: string[];
 }): Promise<AppSettings> {
   return withWriteLock(async () => {
@@ -92,6 +95,10 @@ export async function updateSettings(partial: {
       business_name: partial.business_name
         ? partial.business_name.trim()
         : current.business_name,
+      logo_url:
+        partial.logo_url !== undefined
+          ? partial.logo_url.trim() || DEFAULT_SETTINGS.logo_url
+          : current.logo_url,
       expense_categories: partial.expense_categories
         ? Array.from(
             new Set(
@@ -105,6 +112,7 @@ export async function updateSettings(partial: {
     const spreadsheetId = getSpreadsheetId();
     const rows: [string, string][] = [
       ["business_name", updated.business_name],
+      ["logo_url", updated.logo_url],
       ["currency", updated.currency],
       ["currency_symbol", updated.currency_symbol],
       ["timezone", updated.timezone],
@@ -114,7 +122,7 @@ export async function updateSettings(partial: {
 
     await sheets.spreadsheets.values.update({
       spreadsheetId,
-      range: `${SHEET_TABS.SETTINGS}!A2:B7`,
+      range: `${SHEET_TABS.SETTINGS}!A2:B8`,
       valueInputOption: "RAW",
       requestBody: {
         values: rows,

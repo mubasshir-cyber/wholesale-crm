@@ -4,17 +4,16 @@ import React from "react";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { Header } from "@/components/layout/Header";
 import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
+import {
+  SettingsProvider,
+  useAppSettings,
+} from "@/components/layout/SettingsContext";
 import { cn } from "@/lib/utils";
 
-export function DashboardShell({
-  children,
-  businessName,
-}: {
-  children: React.ReactNode;
-  businessName?: string;
-}) {
+function ShellInner({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = React.useState(false);
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const { settings } = useAppSettings();
 
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
@@ -23,7 +22,8 @@ export function DashboardShell({
         onToggleCollapse={() => setCollapsed((c) => !c)}
         mobileOpen={mobileOpen}
         onCloseMobile={() => setMobileOpen(false)}
-        businessName={businessName}
+        businessName={settings.business_name}
+        logoUrl={settings.logo_url}
       />
       <div
         className={cn(
@@ -40,5 +40,13 @@ export function DashboardShell({
       </div>
       <MobileBottomNav />
     </div>
+  );
+}
+
+export function DashboardShell({ children }: { children: React.ReactNode }) {
+  return (
+    <SettingsProvider>
+      <ShellInner>{children}</ShellInner>
+    </SettingsProvider>
   );
 }

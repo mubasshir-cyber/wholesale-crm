@@ -6,6 +6,12 @@ export const settingsSchema = z.object({
     .trim()
     .min(1, "Business name is required")
     .max(100, "Business name must be 100 characters or fewer"),
+  logo_url: z
+    .string()
+    .trim()
+    .max(45000, "Logo image is too large. Please upload a smaller image.")
+    .optional()
+    .default("/logo.svg"),
   expense_categories: z
     .array(
       z

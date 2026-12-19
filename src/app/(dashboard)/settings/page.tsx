@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Plus, X, Save, RotateCcw } from "lucide-react";
+import { Plus, X, Save, RotateCcw, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,18 +15,54 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { ErrorState, LoadingState } from "@/components/ui/state-blocks";
-import { DEFAULT_EXPENSE_CATEGORIES } from "@/config/constants";
+import { useAppSettings } from "@/components/layout/SettingsContext";
+import {
+  DEFAULT_EXPENSE_CATEGORIES,
+  DEFAULT_SETTINGS,
+} from "@/config/constants";
 import type { AppSettings } from "@/types/settings";
 
+function resizeImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Failed to read image file"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Invalid image file"));
+      img.onload = () => {
+        const maxDim = 160;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Canvas not supported"));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/png"));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export default function SettingsPage() {
+  const { setSettings: setGlobalSettings } = useAppSettings();
   const [settings, setSettings] = React.useState<AppSettings | null>(null);
   const [businessName, setBusinessName] = React.useState("");
+  const [logoUrl, setLogoUrl] = React.useState(DEFAULT_SETTINGS.logo_url);
   const [categories, setCategories] = React.useState<string[]>([]);
   const [newCategory, setNewCategory] = React.useState("");
 
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const fetchSettings = React.useCallback(async () => {
     setLoading(true);
@@ -39,13 +75,15 @@ export default function SettingsPage() {
       }
       setSettings(json.data);
       setBusinessName(json.data.business_name);
+      setLogoUrl(json.data.logo_url || DEFAULT_SETTINGS.logo_url);
       setCategories(json.data.expense_categories);
+      setGlobalSettings(json.data);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load settings");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [setGlobalSettings]);
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
@@ -53,6 +91,22 @@ export default function SettingsPage() {
     }, 0);
     return () => clearTimeout(timer);
   }, [fetchSettings]);
+
+  async function handleLogoFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await resizeImageToDataUrl(file);
+      if (dataUrl.length > 45000) {
+        toast.error("Image is too complex for Google Sheets. Try a simpler logo.");
+        return;
+      }
+      setLogoUrl(dataUrl);
+      toast.success("Logo ready — click Save Settings to apply");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to load logo");
+    }
+  }
 
   function handleAddCategory() {
     const trimmed = newCategory.trim();
@@ -90,6 +144,7 @@ export default function SettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           business_name: businessName.trim(),
+          logo_url: logoUrl.trim() || DEFAULT_SETTINGS.logo_url,
           expense_categories: categories,
         }),
       });
@@ -98,7 +153,8 @@ export default function SettingsPage() {
         throw new Error(json.error || "Failed to save settings");
       }
       setSettings(json.data);
-      toast.success("Settings saved to Google Sheets");
+      setGlobalSettings(json.data);
+      toast.success("Settings saved and applied");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save");
     } finally {
@@ -114,19 +170,68 @@ export default function SettingsPage() {
       <div>
         <h2 className="text-lg font-semibold text-[#0F172A]">Settings</h2>
         <p className="text-xs text-[#64748B]">
-          Configure your wholesale business profile and expense categories.
+          Configure your wholesale business profile, logo, and expense categories.
         </p>
       </div>
 
       <form onSubmit={handleSave} className="space-y-5">
         <Card>
           <CardHeader>
-            <CardTitle>Business Profile</CardTitle>
+            <CardTitle>Business Profile &amp; Logo</CardTitle>
             <CardDescription>
-              Stored in the Settings tab of your Google Spreadsheet.
+              Stored in the Settings tab of your Google Spreadsheet and reflected across the app.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#E2E8F0] bg-[#0F172A]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={logoUrl || DEFAULT_SETTINGS.logo_url}
+                  alt={businessName || "Business Logo"}
+                  className="h-full w-full object-cover"
+                />
+              </div>
+
+              <div className="flex-1 space-y-2">
+                <Label htmlFor="logo-url">Brand Logo (Upload or URL)</Label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleLogoFileChange}
+                    className="hidden"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    Upload Logo
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setLogoUrl(DEFAULT_SETTINGS.logo_url)}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Reset Default
+                  </Button>
+                </div>
+                <Input
+                  id="logo-url"
+                  value={logoUrl}
+                  onChange={(e) => setLogoUrl(e.target.value)}
+                  placeholder="/logo.svg or https://..."
+                  className="text-xs"
+                />
+              </div>
+            </div>
+
             <div className="space-y-1.5">
               <Label htmlFor="business-name">Business Name</Label>
               <Input

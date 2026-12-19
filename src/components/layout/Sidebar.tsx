@@ -14,7 +14,6 @@ import {
   Settings,
   ChevronLeft,
   ChevronRight,
-  Store,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -36,6 +35,7 @@ interface SidebarProps {
   mobileOpen: boolean;
   onCloseMobile: () => void;
   businessName?: string;
+  logoUrl?: string;
 }
 
 export function Sidebar({
@@ -43,7 +43,8 @@ export function Sidebar({
   onToggleCollapse,
   mobileOpen,
   onCloseMobile,
-  businessName = "Wholesale CRM",
+  businessName = "ZR Collection",
+  logoUrl = "/logo.svg",
 }: SidebarProps) {
   const pathname = usePathname();
 
@@ -61,8 +62,13 @@ export function Sidebar({
           onClick={isMobile ? onCloseMobile : undefined}
           className="flex items-center gap-2.5 overflow-hidden"
         >
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#2563EB] text-white">
-            <Store className="h-4 w-4" />
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[#E2E8F0] bg-[#0F172A]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={logoUrl || "/logo.svg"}
+              alt={businessName}
+              className="h-full w-full object-cover"
+            />
           </div>
           {(!collapsed || isMobile) && (
             <div className="min-w-0">

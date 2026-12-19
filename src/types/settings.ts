@@ -1,5 +1,6 @@
 export interface AppSettings {
   business_name: string;
+  logo_url: string;
   currency: string;
   currency_symbol: string;
   timezone: string;
