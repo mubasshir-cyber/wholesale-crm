@@ -29,6 +29,7 @@ import {
 import { DataPagination } from "@/components/tables/DataPagination";
 import { formatDisplayDate } from "@/lib/date-utils";
 import { formatINR, formatNumber } from "@/lib/utils";
+import { getClientCache, setClientCache } from "@/lib/client-cache";
 import type { Purchase } from "@/types/purchase";
 import type { Sale } from "@/types/sale";
 
@@ -62,7 +63,13 @@ export default function PcsTransactionsPage() {
   const [page, setPage] = React.useState(1);
 
   const fetchPcsData = React.useCallback(async () => {
-    setLoading(true);
+    const cached = getClientCache<PcsTransaction[]>("/api/pcs-tx");
+    if (cached) {
+      setRows(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
       const [pRes, sRes] = await Promise.all([
@@ -116,10 +123,13 @@ export default function PcsTransactionsPage() {
       });
 
       setRows(withBalance);
+      setClientCache("/api/pcs-tx", withBalance);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to load PCS transactions"
-      );
+      if (!cached) {
+        setError(
+          err instanceof Error ? err.message : "Failed to load PCS transactions"
+        );
+      }
     } finally {
       setLoading(false);
     }

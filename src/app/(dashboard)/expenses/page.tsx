@@ -52,6 +52,11 @@ import { formatDisplayDate, getTodayIST } from "@/lib/date-utils";
 import { useAppSettings } from "@/components/layout/SettingsContext";
 import { formatINR, formatNumber, roundCurrency } from "@/lib/utils";
 import {
+  getClientCache,
+  invalidateClientCache,
+  setClientCache,
+} from "@/lib/client-cache";
+import {
   exportExpensesToExcel,
   exportExpensesToPDF,
 } from "@/lib/exports/export-utils";
@@ -109,7 +114,13 @@ export default function ExpensesPage() {
   });
 
   const fetchData = React.useCallback(async () => {
-    setLoading(true);
+    const cached = getClientCache<Expense[]>("/api/expenses");
+    if (cached) {
+      setExpenses(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
       const [expRes, setRes] = await Promise.all([
@@ -120,7 +131,9 @@ export default function ExpensesPage() {
       if (!expRes.ok || !expJson.success) {
         throw new Error(expJson.error || "Failed to load expenses");
       }
-      setExpenses(expJson.data ?? []);
+      const nextExpenses = expJson.data ?? [];
+      setExpenses(nextExpenses);
+      setClientCache("/api/expenses", nextExpenses);
 
       if (setRes.ok) {
         const setJson = await setRes.json();
@@ -133,7 +146,9 @@ export default function ExpensesPage() {
         }
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load data");
+      if (!cached) {
+        setError(err instanceof Error ? err.message : "Failed to load data");
+      }
     } finally {
       setLoading(false);
     }
@@ -239,6 +254,7 @@ export default function ExpensesPage() {
       }
 
       toast.success(id ? "Expense updated" : "Expense added");
+      invalidateClientCache();
       setFormOpen(false);
       await fetchData();
     } catch (err) {
@@ -260,6 +276,7 @@ export default function ExpensesPage() {
         throw new Error(json.error || "Failed to delete expense");
       }
       toast.success("Expense deleted");
+      invalidateClientCache();
       setDeleteTarget(null);
       await fetchData();
     } catch (err) {

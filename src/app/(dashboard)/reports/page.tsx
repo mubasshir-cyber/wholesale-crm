@@ -34,6 +34,7 @@ import {
 } from "@/lib/date-utils";
 import { useAppSettings } from "@/components/layout/SettingsContext";
 import { cn, formatINR, formatNumber } from "@/lib/utils";
+import { getClientCache, setClientCache } from "@/lib/client-cache";
 import {
   exportFullReportToExcel,
   exportFullReportToPDF,
@@ -63,22 +64,33 @@ export default function ReportsPage() {
     const start = s ?? startDate;
     const end = e ?? endDate;
     if (!start || !end) return;
-    setLoading(true);
+
+    const url = `/api/reports?${new URLSearchParams({ startDate: start, endDate: end }).toString()}`;
+    const cached = getClientCache<ReportData>(url);
+    if (cached) {
+      setReport(cached);
+      setLoading(false);
+    } else if (!report) {
+      setLoading(true);
+    }
+
     setError(null);
     try {
-      const params = new URLSearchParams({ startDate: start, endDate: end });
-      const res = await fetch(`/api/reports?${params.toString()}`);
+      const res = await fetch(url);
       const json = await res.json();
       if (!res.ok || !json.success) {
         throw new Error(json.error || "Failed to generate report");
       }
       setReport(json.data);
+      setClientCache(url, json.data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load report");
+      if (!cached) {
+        setError(err instanceof Error ? err.message : "Failed to load report");
+      }
     } finally {
       setLoading(false);
     }
-  }, [startDate, endDate]);
+  }, [startDate, endDate, report]);
 
   React.useEffect(() => {
     const timer = setTimeout(() => {

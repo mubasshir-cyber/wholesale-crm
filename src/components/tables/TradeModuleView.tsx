@@ -53,6 +53,11 @@ import { formatDisplayDate, getTodayIST } from "@/lib/date-utils";
 import { useAppSettings } from "@/components/layout/SettingsContext";
 import { formatINR, formatNumber, roundCurrency } from "@/lib/utils";
 import {
+  getClientCache,
+  invalidateClientCache,
+  setClientCache,
+} from "@/lib/client-cache";
+import {
   exportPurchasesToExcel,
   exportPurchasesToPDF,
   exportSalesToExcel,
@@ -124,7 +129,25 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
   );
 
   const fetchData = React.useCallback(async () => {
-    setLoading(true);
+    const cachedList = getClientCache<(Purchase | Sale)[]>(endpoint);
+    const cachedProducts = getClientCache<string[]>("/api/products");
+    const cachedPurchases = isPurchase
+      ? null
+      : getClientCache<Purchase[]>("/api/purchases");
+
+    if (cachedList) {
+      setRecords(cachedList);
+      if (cachedProducts) setSuggestions(cachedProducts);
+      if (cachedPurchases) {
+        setTotalPurchasedPcs(
+          cachedPurchases.reduce((sum, p) => sum + (Number(p.pcs) || 0), 0)
+        );
+      }
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
     setError(null);
     try {
       const [listRes, prodRes, purchasesRes] = await Promise.all([
@@ -137,11 +160,14 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
       if (!listRes.ok || !listJson.success) {
         throw new Error(listJson.error || `Failed to load ${plural.toLowerCase()}`);
       }
-      setRecords(listJson.data ?? []);
+      const nextList = listJson.data ?? [];
+      setRecords(nextList);
+      setClientCache(endpoint, nextList);
 
       if (purchasesRes && purchasesRes.ok) {
         const purJson = await purchasesRes.json();
         if (purJson.success && Array.isArray(purJson.data)) {
+          setClientCache("/api/purchases", purJson.data);
           const sumPcs = (purJson.data as Purchase[]).reduce(
             (sum, p) => sum + (Number(p.pcs) || 0),
             0
@@ -154,10 +180,13 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
         const prodJson = await prodRes.json();
         if (prodJson.success && Array.isArray(prodJson.data)) {
           setSuggestions(prodJson.data);
+          setClientCache("/api/products", prodJson.data);
         }
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load data");
+      if (!cachedList) {
+        setError(err instanceof Error ? err.message : "Failed to load data");
+      }
     } finally {
       setLoading(false);
     }
@@ -322,6 +351,7 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
       toast.success(
         id ? `${singular} updated successfully` : `${singular} added successfully`
       );
+      invalidateClientCache();
       setFormOpen(false);
       await fetchData();
     } catch (err) {
@@ -345,6 +375,7 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
         throw new Error(json.error || `Failed to delete ${singular.toLowerCase()}`);
       }
       toast.success(`${singular} deleted`);
+      invalidateClientCache();
       setDeleteTarget(null);
       await fetchData();
     } catch (err) {

@@ -10,7 +10,7 @@ import {
   PackageCheck,
   PackagePlus,
   Boxes,
-  Info,
+  Wallet,
   ArrowRight,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -31,6 +31,7 @@ import {
   type DatePreset,
 } from "@/lib/date-utils";
 import { formatINR, formatNumber } from "@/lib/utils";
+import { getClientCache, setClientCache } from "@/lib/client-cache";
 import type { DashboardData } from "@/types/dashboard";
 
 export default function DashboardPage() {
@@ -46,22 +47,33 @@ export default function DashboardPage() {
     const start = s ?? startDate;
     const end = e ?? endDate;
     if (!start || !end) return;
-    setLoading(true);
+
+    const url = `/api/dashboard?${new URLSearchParams({ startDate: start, endDate: end }).toString()}`;
+    const cached = getClientCache<DashboardData>(url);
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+    } else if (!data) {
+      setLoading(true);
+    }
+
     setError(null);
     try {
-      const params = new URLSearchParams({ startDate: start, endDate: end });
-      const res = await fetch(`/api/dashboard?${params.toString()}`);
+      const res = await fetch(url);
       const json = await res.json();
       if (!res.ok || !json.success) {
         throw new Error(json.error || "Failed to load dashboard");
       }
       setData(json.data);
+      setClientCache(url, json.data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load dashboard");
+      if (!cached) {
+        setError(err instanceof Error ? err.message : "Failed to load dashboard");
+      }
     } finally {
       setLoading(false);
     }
-  }, [startDate, endDate]);
+  }, [startDate, endDate, data]);
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
@@ -251,71 +263,46 @@ export default function DashboardPage() {
                 Purchase PCS − Sales PCS
               </p>
             </Card>
+
+            <Card className="p-5">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-medium text-[#64748B]">
+                  Profit / Loss
+                </p>
+                <div
+                  className={`flex h-8 w-8 items-center justify-center rounded-lg ${
+                    summary.cashStyleSurplus >= 0
+                      ? "bg-[#F0FDF4] text-[#16A34A]"
+                      : "bg-[#FEF2F2] text-[#EF4444]"
+                  }`}
+                >
+                  <Wallet className="h-4 w-4" />
+                </div>
+              </div>
+              <p
+                className={`mt-2 text-lg sm:text-2xl font-bold tabular-nums whitespace-nowrap ${
+                  summary.cashStyleSurplus >= 0
+                    ? "text-[#16A34A]"
+                    : "text-[#EF4444]"
+                }`}
+              >
+                {formatINR(summary.cashStyleSurplus)}
+              </p>
+              <div className="mt-1 flex items-center gap-1.5 text-xs text-[#64748B]">
+                <Badge
+                  variant={
+                    summary.cashStyleSurplus >= 0 ? "sales" : "destructive"
+                  }
+                  className="px-1.5 py-0 text-[10px]"
+                >
+                  {summary.cashStyleSurplus >= 0 ? "Profit" : "Loss"}
+                </Badge>
+                <span className="truncate">Sales − (Buy + Exp)</span>
+              </div>
+            </Card>
           </div>
 
-          {/* Section A: Financial Summary */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Financial Summary</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-                <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
-                  <p className="text-xs text-[#64748B]">Sales Amount</p>
-                  <p className="mt-1 text-base font-semibold text-[#16A34A] tabular-nums">
-                    {formatINR(summary.totalSales)}
-                  </p>
-                </div>
-                <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
-                  <p className="text-xs text-[#64748B]">Purchase Amount</p>
-                  <p className="mt-1 text-base font-semibold text-[#2563EB] tabular-nums">
-                    {formatINR(summary.totalPurchases)}
-                  </p>
-                </div>
-                <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
-                  <p className="text-xs text-[#64748B]">Expense Amount</p>
-                  <p className="mt-1 text-base font-semibold text-[#F59E0B] tabular-nums">
-                    {formatINR(summary.totalExpenses)}
-                  </p>
-                </div>
-                <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
-                  <p className="text-xs text-[#64748B]">Trading Difference</p>
-                  <p
-                    className={`mt-1 text-base font-semibold tabular-nums ${
-                      summary.tradingDifference >= 0
-                        ? "text-[#16A34A]"
-                        : "text-[#EF4444]"
-                    }`}
-                  >
-                    {formatINR(summary.tradingDifference)}
-                  </p>
-                </div>
-                <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
-                  <p className="text-xs text-[#64748B]">Cash-style Surplus</p>
-                  <p
-                    className={`mt-1 text-base font-semibold tabular-nums ${
-                      summary.cashStyleSurplus >= 0
-                        ? "text-[#0F172A]"
-                        : "text-[#EF4444]"
-                    }`}
-                  >
-                    {formatINR(summary.cashStyleSurplus)}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#64748B]">
-                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2563EB]" />
-                <span>
-                  Trading Difference (Sales − Purchases) and Cash-style Surplus
-                  (Sales − Purchases − Expenses) reflect period cash-flow
-                  totals and are not inventory-costed net profit.
-                </span>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Section B: Sales & Purchase Analytics */}
+          {/* Sales & Purchase Analytics */}
           <SalesPurchaseAnalyticsChart
             dailySeries={data.dailySeries}
             weeklySeries={data.weeklySeries}

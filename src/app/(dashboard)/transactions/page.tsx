@@ -29,6 +29,7 @@ import {
 import { DataPagination } from "@/components/tables/DataPagination";
 import { formatDisplayDate } from "@/lib/date-utils";
 import { formatINR, formatNumber, roundCurrency } from "@/lib/utils";
+import { getClientCache, setClientCache } from "@/lib/client-cache";
 import type { Purchase } from "@/types/purchase";
 import type { Sale } from "@/types/sale";
 import type { Expense } from "@/types/expense";
@@ -62,7 +63,13 @@ export default function TransactionsPage() {
   const [page, setPage] = React.useState(1);
 
   const fetchAll = React.useCallback(async () => {
-    setLoading(true);
+    const cached = getClientCache<UnifiedTransaction[]>("/api/unified-tx");
+    if (cached) {
+      setItems(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
       const [pRes, sRes, eRes] = await Promise.all([
@@ -127,11 +134,15 @@ export default function TransactionsPage() {
         })
       );
 
-      setItems([...purchases, ...sales, ...expenses]);
+      const combined = [...purchases, ...sales, ...expenses];
+      setItems(combined);
+      setClientCache("/api/unified-tx", combined);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to load transactions"
-      );
+      if (!cached) {
+        setError(
+          err instanceof Error ? err.message : "Failed to load transactions"
+        );
+      }
     } finally {
       setLoading(false);
     }

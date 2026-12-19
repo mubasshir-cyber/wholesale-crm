@@ -23,6 +23,21 @@ let cachedSheetsClient: sheets_v4.Sheets | null = null;
 let initializedTabs = new Set<string>();
 let initPromise: Promise<void> | null = null;
 
+// Short-lived in-memory read cache per tab (invalidated immediately on any write)
+const READ_CACHE_TTL_MS = 60_000;
+const tabReadCache = new Map<
+  SheetTabName,
+  { rows: string[][]; expiresAt: number }
+>();
+
+export function invalidateSheetCache(tab?: SheetTabName): void {
+  if (tab) {
+    tabReadCache.delete(tab);
+  } else {
+    tabReadCache.clear();
+  }
+}
+
 // In-process write serialization mutex to prevent concurrent write conflicts
 let writeQueue: Promise<unknown> = Promise.resolve();
 
@@ -162,9 +177,15 @@ export async function ensureSpreadsheetInitialized(): Promise<void> {
 }
 
 /**
- * Reads all data rows (excluding header row 1) from a tab.
+ * Reads all data rows (excluding header row 1) from a tab, using a short-lived
+ * in-memory cache that is invalidated immediately on writes.
  */
 export async function readSheetRows(tab: SheetTabName): Promise<string[][]> {
+  const cached = tabReadCache.get(tab);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.rows;
+  }
+
   await ensureSpreadsheetInitialized();
   try {
     const sheets = getSheetsClient();
@@ -174,9 +195,14 @@ export async function readSheetRows(tab: SheetTabName): Promise<string[][]> {
       range: `${tab}!A2:Z`,
       valueRenderOption: "UNFORMATTED_VALUE",
     });
-    return (resp.data.values ?? []).map((row) =>
+    const rows = (resp.data.values ?? []).map((row) =>
       row.map((cell) => (cell === null || cell === undefined ? "" : String(cell)))
     );
+    tabReadCache.set(tab, {
+      rows,
+      expiresAt: Date.now() + READ_CACHE_TTL_MS,
+    });
+    return rows;
   } catch (error) {
     if (error instanceof SheetsConfigError || error instanceof SheetsApiError) {
       throw error;
@@ -206,6 +232,7 @@ export async function appendSheetRow(
         values: [row],
       },
     });
+    invalidateSheetCache(tab);
   } catch (error) {
     if (error instanceof SheetsConfigError || error instanceof SheetsApiError) {
       throw error;
@@ -235,6 +262,7 @@ export async function updateSheetRow(
         values: [row],
       },
     });
+    invalidateSheetCache(tab);
   } catch (error) {
     if (error instanceof SheetsConfigError || error instanceof SheetsApiError) {
       throw error;
@@ -251,4 +279,5 @@ export function resetSheetsClientCache(): void {
   cachedSheetsClient = null;
   initializedTabs = new Set<string>();
   initPromise = null;
+  tabReadCache.clear();
 }
