@@ -3,7 +3,7 @@
 import ExcelJS from "exceljs";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
-import { formatINR } from "@/lib/utils";
+import { getHeaderDateIST } from "@/lib/date-utils";
 import type { Purchase } from "@/types/purchase";
 import type { Sale } from "@/types/sale";
 import type { Expense } from "@/types/expense";
@@ -20,9 +20,132 @@ function triggerDownload(blob: Blob, filename: string) {
   URL.revokeObjectURL(url);
 }
 
+/**
+ * Formats INR cleanly for jsPDF's built-in Helvetica font (which lacks the ₹ glyph).
+ */
+function formatPDFINR(amount: number): string {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  const formatted = new Intl.NumberFormat("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Math.abs(safe));
+  return safe < 0 ? `-Rs. ${formatted}` : `Rs. ${formatted}`;
+}
+
+function addPDFHeaderAndFooter(
+  doc: jsPDF,
+  businessName: string,
+  reportTitle: string,
+  subtitle: string
+) {
+  const pageCount = doc.getNumberOfPages();
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const generatedAt = `Generated: ${getHeaderDateIST()} IST`;
+
+  for (let i = 1; i <= pageCount; i++) {
+    doc.setPage(i);
+
+    // Top Header Bar
+    doc.setFillColor(15, 23, 42); // #0F172A
+    doc.rect(0, 0, pageWidth, 22, "F");
+    doc.setFillColor(37, 99, 235); // #2563EB accent strip
+    doc.rect(0, 22, pageWidth, 1.5, "F");
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(13);
+    doc.text(businessName || "Wholesale CRM", 14, 10.5);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(203, 213, 225);
+    doc.text(reportTitle, 14, 17);
+
+    doc.setFontSize(8);
+    doc.text(generatedAt, pageWidth - 14, 10.5, { align: "right" });
+    doc.text(subtitle, pageWidth - 14, 17, { align: "right" });
+
+    // Footer
+    doc.setDrawColor(226, 232, 240);
+    doc.line(14, pageHeight - 14, pageWidth - 14, pageHeight - 14);
+    doc.setTextColor(100, 116, 139);
+    doc.setFontSize(8);
+    doc.text(
+      `${businessName || "Wholesale CRM"} • Confidential Business Report`,
+      14,
+      pageHeight - 8.5
+    );
+    doc.text(
+      `Page ${i} of ${pageCount}`,
+      pageWidth - 14,
+      pageHeight - 8.5,
+      { align: "right" }
+    );
+  }
+}
+
+function styleExcelHeaderBlock(
+  sheet: ExcelJS.Worksheet,
+  businessName: string,
+  title: string,
+  subtitle: string,
+  colCount: number
+) {
+  sheet.insertRow(1, [businessName || "Wholesale CRM"]);
+  sheet.insertRow(2, [`${title} — ${subtitle} (Generated: ${getHeaderDateIST()} IST)`]);
+  sheet.insertRow(3, []);
+
+  sheet.mergeCells(1, 1, 1, colCount);
+  sheet.mergeCells(2, 1, 2, colCount);
+
+  const r1 = sheet.getRow(1);
+  r1.font = { bold: true, size: 13, color: { argb: "FFFFFFFF" } };
+  r1.fill = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: "FF0F172A" },
+  };
+  r1.height = 24;
+  r1.alignment = { vertical: "middle", horizontal: "left" };
+
+  const r2 = sheet.getRow(2);
+  r2.font = { italic: true, size: 9.5, color: { argb: "FF475569" } };
+  r2.fill = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: "FFF8FAFC" },
+  };
+  r2.height = 18;
+  r2.alignment = { vertical: "middle", horizontal: "left" };
+
+  const headerRow = sheet.getRow(4);
+  headerRow.font = { bold: true, color: { argb: "FFFFFFFF" } };
+  headerRow.fill = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: "FF2563EB" },
+  };
+  headerRow.height = 20;
+}
+
+function addExcelFooterRow(
+  sheet: ExcelJS.Worksheet,
+  businessName: string,
+  colCount: number
+) {
+  sheet.addRow([]);
+  const footerRow = sheet.addRow([
+    `${businessName || "Wholesale CRM"} • Exported ${getHeaderDateIST()} IST`,
+  ]);
+  sheet.mergeCells(footerRow.number, 1, footerRow.number, colCount);
+  footerRow.font = { italic: true, size: 9, color: { argb: "FF64748B" } };
+}
+
 export async function exportPurchasesToExcel(
   purchases: Purchase[],
-  filename = "purchases-export.xlsx"
+  filename = "purchases-export.xlsx",
+  businessName = "Wholesale CRM"
 ) {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet("Purchases");
@@ -36,17 +159,40 @@ export async function exportPurchasesToExcel(
     { header: "Notes", key: "notes", width: 32 },
   ];
 
-  sheet.getRow(1).font = { bold: true };
   purchases.forEach((p) => {
-    sheet.addRow({
+    const row = sheet.addRow({
       date: p.date,
-      product_name: p.product_name,
+      product_name: p.product_name || "-",
       purchase_rate: p.purchase_rate,
       pcs: p.pcs,
       total_amount: p.total_amount,
-      notes: p.notes,
+      notes: p.notes || "-",
     });
+    row.getCell(3).numFmt = '"₹"#,##0.00';
+    row.getCell(5).numFmt = '"₹"#,##0.00';
   });
+
+  const totalPcs = purchases.reduce((s, p) => s + p.pcs, 0);
+  const totalAmt = purchases.reduce((s, p) => s + p.total_amount, 0);
+  const totRow = sheet.addRow({
+    date: "TOTAL",
+    product_name: `${purchases.length} entries`,
+    purchase_rate: "",
+    pcs: totalPcs,
+    total_amount: totalAmt,
+    notes: "",
+  });
+  totRow.font = { bold: true };
+  totRow.getCell(5).numFmt = '"₹"#,##0.00';
+
+  styleExcelHeaderBlock(
+    sheet,
+    businessName,
+    "Purchases Report",
+    `${purchases.length} entries`,
+    6
+  );
+  addExcelFooterRow(sheet, businessName, 6);
 
   const buffer = await workbook.xlsx.writeBuffer();
   triggerDownload(
@@ -59,42 +205,58 @@ export async function exportPurchasesToExcel(
 
 export function exportPurchasesToPDF(
   purchases: Purchase[],
-  filename = "purchases-export.pdf"
+  filename = "purchases-export.pdf",
+  businessName = "Wholesale CRM"
 ) {
-  const doc = new jsPDF();
-  doc.setFontSize(14);
-  doc.text("Wholesale CRM — Purchases Report", 14, 16);
-
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const totalAmt = purchases.reduce((sum, p) => sum + p.total_amount, 0);
   const totalPcs = purchases.reduce((sum, p) => sum + p.pcs, 0);
-  doc.setFontSize(10);
-  doc.text(
-    `Entries: ${purchases.length} | Total PCS: ${totalPcs} | Total Amount: ${formatINR(totalAmt)}`,
-    14,
-    23
-  );
 
   autoTable(doc, {
-    startY: 28,
-    head: [["Date", "Product", "Rate (INR)", "PCS", "Total (INR)", "Notes"]],
+    startY: 30,
+    margin: { top: 30, bottom: 20 },
+    head: [["Date", "Product", "Rate", "PCS", "Total", "Notes"]],
     body: purchases.map((p) => [
       p.date,
-      p.product_name,
-      p.purchase_rate.toFixed(2),
+      p.product_name || "-",
+      formatPDFINR(p.purchase_rate),
       String(p.pcs),
-      p.total_amount.toFixed(2),
+      formatPDFINR(p.total_amount),
       p.notes || "-",
     ]),
-    styles: { fontSize: 8.5 },
+    foot: [
+      [
+        "TOTAL",
+        `${purchases.length} entries`,
+        "",
+        String(totalPcs),
+        formatPDFINR(totalAmt),
+        "",
+      ],
+    ],
+    styles: { fontSize: 8.5, cellPadding: 2.5 },
     headStyles: { fillColor: [37, 99, 235] },
+    footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: "bold" },
+    columnStyles: {
+      2: { halign: "right" },
+      3: { halign: "right" },
+      4: { halign: "right" },
+    },
   });
 
+  addPDFHeaderAndFooter(
+    doc,
+    businessName,
+    "Purchases Report",
+    `Entries: ${purchases.length} | PCS: ${totalPcs}`
+  );
   doc.save(filename);
 }
 
 export async function exportSalesToExcel(
   sales: Sale[],
-  filename = "sales-export.xlsx"
+  filename = "sales-export.xlsx",
+  businessName = "Wholesale CRM"
 ) {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet("Sales");
@@ -108,17 +270,40 @@ export async function exportSalesToExcel(
     { header: "Notes", key: "notes", width: 32 },
   ];
 
-  sheet.getRow(1).font = { bold: true };
   sales.forEach((s) => {
-    sheet.addRow({
+    const row = sheet.addRow({
       date: s.date,
-      product_name: s.product_name,
+      product_name: s.product_name || "-",
       sale_rate: s.sale_rate,
       pcs: s.pcs,
       total_amount: s.total_amount,
-      notes: s.notes,
+      notes: s.notes || "-",
     });
+    row.getCell(3).numFmt = '"₹"#,##0.00';
+    row.getCell(5).numFmt = '"₹"#,##0.00';
   });
+
+  const totalPcs = sales.reduce((sum, s) => sum + s.pcs, 0);
+  const totalAmt = sales.reduce((sum, s) => sum + s.total_amount, 0);
+  const totRow = sheet.addRow({
+    date: "TOTAL",
+    product_name: `${sales.length} entries`,
+    sale_rate: "",
+    pcs: totalPcs,
+    total_amount: totalAmt,
+    notes: "",
+  });
+  totRow.font = { bold: true };
+  totRow.getCell(5).numFmt = '"₹"#,##0.00';
+
+  styleExcelHeaderBlock(
+    sheet,
+    businessName,
+    "Sales Report",
+    `${sales.length} entries`,
+    6
+  );
+  addExcelFooterRow(sheet, businessName, 6);
 
   const buffer = await workbook.xlsx.writeBuffer();
   triggerDownload(
@@ -131,42 +316,58 @@ export async function exportSalesToExcel(
 
 export function exportSalesToPDF(
   sales: Sale[],
-  filename = "sales-export.pdf"
+  filename = "sales-export.pdf",
+  businessName = "Wholesale CRM"
 ) {
-  const doc = new jsPDF();
-  doc.setFontSize(14);
-  doc.text("Wholesale CRM — Sales Report", 14, 16);
-
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const totalAmt = sales.reduce((sum, s) => sum + s.total_amount, 0);
   const totalPcs = sales.reduce((sum, s) => sum + s.pcs, 0);
-  doc.setFontSize(10);
-  doc.text(
-    `Entries: ${sales.length} | Total PCS: ${totalPcs} | Total Amount: ${formatINR(totalAmt)}`,
-    14,
-    23
-  );
 
   autoTable(doc, {
-    startY: 28,
-    head: [["Date", "Product", "Rate (INR)", "PCS", "Total (INR)", "Notes"]],
+    startY: 30,
+    margin: { top: 30, bottom: 20 },
+    head: [["Date", "Product", "Rate", "PCS", "Total", "Notes"]],
     body: sales.map((s) => [
       s.date,
-      s.product_name,
-      s.sale_rate.toFixed(2),
+      s.product_name || "-",
+      formatPDFINR(s.sale_rate),
       String(s.pcs),
-      s.total_amount.toFixed(2),
+      formatPDFINR(s.total_amount),
       s.notes || "-",
     ]),
-    styles: { fontSize: 8.5 },
+    foot: [
+      [
+        "TOTAL",
+        `${sales.length} entries`,
+        "",
+        String(totalPcs),
+        formatPDFINR(totalAmt),
+        "",
+      ],
+    ],
+    styles: { fontSize: 8.5, cellPadding: 2.5 },
     headStyles: { fillColor: [22, 163, 74] },
+    footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: "bold" },
+    columnStyles: {
+      2: { halign: "right" },
+      3: { halign: "right" },
+      4: { halign: "right" },
+    },
   });
 
+  addPDFHeaderAndFooter(
+    doc,
+    businessName,
+    "Sales Report",
+    `Entries: ${sales.length} | PCS: ${totalPcs}`
+  );
   doc.save(filename);
 }
 
 export async function exportExpensesToExcel(
   expenses: Expense[],
-  filename = "expenses-export.xlsx"
+  filename = "expenses-export.xlsx",
+  businessName = "Wholesale CRM"
 ) {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet("Expenses");
@@ -180,17 +381,38 @@ export async function exportExpensesToExcel(
     { header: "Notes", key: "notes", width: 28 },
   ];
 
-  sheet.getRow(1).font = { bold: true };
   expenses.forEach((e) => {
-    sheet.addRow({
+    const row = sheet.addRow({
       date: e.date,
-      category: e.category,
-      description: e.description,
+      category: e.category || "-",
+      description: e.description || "-",
       amount: e.amount,
-      payment_method: e.payment_method,
-      notes: e.notes,
+      payment_method: e.payment_method || "-",
+      notes: e.notes || "-",
     });
+    row.getCell(4).numFmt = '"₹"#,##0.00';
   });
+
+  const totalAmt = expenses.reduce((sum, e) => sum + e.amount, 0);
+  const totRow = sheet.addRow({
+    date: "TOTAL",
+    category: `${expenses.length} entries`,
+    description: "",
+    amount: totalAmt,
+    payment_method: "",
+    notes: "",
+  });
+  totRow.font = { bold: true };
+  totRow.getCell(4).numFmt = '"₹"#,##0.00';
+
+  styleExcelHeaderBlock(
+    sheet,
+    businessName,
+    "Expenses Report",
+    `${expenses.length} entries`,
+    6
+  );
+  addExcelFooterRow(sheet, businessName, 6);
 
   const buffer = await workbook.xlsx.writeBuffer();
   triggerDownload(
@@ -203,42 +425,49 @@ export async function exportExpensesToExcel(
 
 export function exportExpensesToPDF(
   expenses: Expense[],
-  filename = "expenses-export.pdf"
+  filename = "expenses-export.pdf",
+  businessName = "Wholesale CRM"
 ) {
-  const doc = new jsPDF();
-  doc.setFontSize(14);
-  doc.text("Wholesale CRM — Expenses Report", 14, 16);
-
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const totalAmt = expenses.reduce((sum, e) => sum + e.amount, 0);
-  doc.setFontSize(10);
-  doc.text(
-    `Entries: ${expenses.length} | Total Expenses: ${formatINR(totalAmt)}`,
-    14,
-    23
-  );
 
   autoTable(doc, {
-    startY: 28,
-    head: [["Date", "Category", "Description", "Amount (INR)", "Method", "Notes"]],
+    startY: 30,
+    margin: { top: 30, bottom: 20 },
+    head: [["Date", "Category", "Description", "Amount", "Method", "Notes"]],
     body: expenses.map((e) => [
       e.date,
-      e.category,
-      e.description,
-      e.amount.toFixed(2),
+      e.category || "-",
+      e.description || "-",
+      formatPDFINR(e.amount),
       e.payment_method || "-",
       e.notes || "-",
     ]),
-    styles: { fontSize: 8.5 },
+    foot: [
+      ["TOTAL", `${expenses.length} entries`, "", formatPDFINR(totalAmt), "", ""],
+    ],
+    styles: { fontSize: 8.5, cellPadding: 2.5 },
     headStyles: { fillColor: [245, 158, 11] },
+    footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: "bold" },
+    columnStyles: {
+      3: { halign: "right" },
+    },
   });
 
+  addPDFHeaderAndFooter(
+    doc,
+    businessName,
+    "Expenses Report",
+    `Entries: ${expenses.length} | Total: ${formatPDFINR(totalAmt)}`
+  );
   doc.save(filename);
 }
 
 export async function exportFullReportToExcel(
   report: ReportData,
   periodLabel: string,
-  filename = "wholesale-crm-report.xlsx"
+  filename = "wholesale-crm-report.xlsx",
+  businessName = "Wholesale CRM"
 ) {
   const workbook = new ExcelJS.Workbook();
 
@@ -247,33 +476,45 @@ export async function exportFullReportToExcel(
     { header: "Metric", key: "metric", width: 32 },
     { header: "Value", key: "value", width: 22 },
   ];
-  summarySheet.getRow(1).font = { bold: true };
-  summarySheet.addRows([
+  const summaryRows: { metric: string; value: string | number; isCurrency?: boolean }[] = [
     { metric: "Period", value: periodLabel },
-    { metric: "Total Sales (INR)", value: report.summary.totalSales },
-    { metric: "Total Purchases (INR)", value: report.summary.totalPurchases },
-    { metric: "Total Expenses (INR)", value: report.summary.totalExpenses },
-    { metric: "Trading Difference (INR)", value: report.summary.tradingDifference },
-    { metric: "Cash-style Surplus (INR)", value: report.summary.cashStyleSurplus },
+    { metric: "Total Sales (INR)", value: report.summary.totalSales, isCurrency: true },
+    { metric: "Total Purchases (INR)", value: report.summary.totalPurchases, isCurrency: true },
+    { metric: "Total Expenses (INR)", value: report.summary.totalExpenses, isCurrency: true },
+    { metric: "Trading Difference (INR)", value: report.summary.tradingDifference, isCurrency: true },
+    { metric: "Cash-style Surplus (INR)", value: report.summary.cashStyleSurplus, isCurrency: true },
     { metric: "Total Sold PCS", value: report.summary.totalSalesPcs },
     { metric: "Total Purchased PCS", value: report.summary.totalPurchasePcs },
-    { metric: "Average Sale Rate (INR)", value: report.summary.averageSaleRate },
-    { metric: "Average Purchase Rate (INR)", value: report.summary.averagePurchaseRate },
-  ]);
+    { metric: "Balance PCS", value: report.summary.balancePcs },
+    { metric: "Average Sale Rate (INR)", value: report.summary.averageSaleRate, isCurrency: true },
+    { metric: "Average Purchase Rate (INR)", value: report.summary.averagePurchaseRate, isCurrency: true },
+  ];
+  summaryRows.forEach((item) => {
+    const r = summarySheet.addRow({ metric: item.metric, value: item.value });
+    if (item.isCurrency) r.getCell(2).numFmt = '"₹"#,##0.00';
+  });
+  styleExcelHeaderBlock(summarySheet, businessName, "Business Summary", periodLabel, 2);
+  addExcelFooterRow(summarySheet, businessName, 2);
 
   const dailySheet = workbook.addWorksheet("Daily Summary");
   dailySheet.columns = [
     { header: "Date", key: "date", width: 14 },
-    { header: "Sales (INR)", key: "sales", width: 15 },
+    { header: "Sales (INR)", key: "sales", width: 16 },
     { header: "Purchases (INR)", key: "purchases", width: 16 },
-    { header: "Expenses (INR)", key: "expenses", width: 15 },
+    { header: "Expenses (INR)", key: "expenses", width: 16 },
     { header: "Trading Diff (INR)", key: "tradingDifference", width: 18 },
     { header: "Cash Surplus (INR)", key: "cashStyleSurplus", width: 18 },
     { header: "Sales PCS", key: "salesPcs", width: 12 },
     { header: "Purchase PCS", key: "purchasePcs", width: 14 },
   ];
-  dailySheet.getRow(1).font = { bold: true };
-  report.dailySummary.forEach((d) => dailySheet.addRow(d));
+  report.dailySummary.forEach((d) => {
+    const r = dailySheet.addRow(d);
+    [2, 3, 4, 5, 6].forEach((c) => {
+      r.getCell(c).numFmt = '"₹"#,##0.00';
+    });
+  });
+  styleExcelHeaderBlock(dailySheet, businessName, "Daily Summary", periodLabel, 8);
+  addExcelFooterRow(dailySheet, businessName, 8);
 
   const purchasesSheet = workbook.addWorksheet("Purchases");
   purchasesSheet.columns = [
@@ -283,8 +524,13 @@ export async function exportFullReportToExcel(
     { header: "PCS", key: "pcs", width: 10 },
     { header: "Total (INR)", key: "total_amount", width: 16 },
   ];
-  purchasesSheet.getRow(1).font = { bold: true };
-  report.purchases.forEach((p) => purchasesSheet.addRow(p));
+  report.purchases.forEach((p) => {
+    const r = purchasesSheet.addRow(p);
+    r.getCell(3).numFmt = '"₹"#,##0.00';
+    r.getCell(5).numFmt = '"₹"#,##0.00';
+  });
+  styleExcelHeaderBlock(purchasesSheet, businessName, "Purchases", periodLabel, 5);
+  addExcelFooterRow(purchasesSheet, businessName, 5);
 
   const salesSheet = workbook.addWorksheet("Sales");
   salesSheet.columns = [
@@ -294,8 +540,13 @@ export async function exportFullReportToExcel(
     { header: "PCS", key: "pcs", width: 10 },
     { header: "Total (INR)", key: "total_amount", width: 16 },
   ];
-  salesSheet.getRow(1).font = { bold: true };
-  report.sales.forEach((s) => salesSheet.addRow(s));
+  report.sales.forEach((s) => {
+    const r = salesSheet.addRow(s);
+    r.getCell(3).numFmt = '"₹"#,##0.00';
+    r.getCell(5).numFmt = '"₹"#,##0.00';
+  });
+  styleExcelHeaderBlock(salesSheet, businessName, "Sales", periodLabel, 5);
+  addExcelFooterRow(salesSheet, businessName, 5);
 
   const expensesSheet = workbook.addWorksheet("Expenses");
   expensesSheet.columns = [
@@ -304,8 +555,12 @@ export async function exportFullReportToExcel(
     { header: "Description", key: "description", width: 28 },
     { header: "Amount (INR)", key: "amount", width: 16 },
   ];
-  expensesSheet.getRow(1).font = { bold: true };
-  report.expenses.forEach((e) => expensesSheet.addRow(e));
+  report.expenses.forEach((e) => {
+    const r = expensesSheet.addRow(e);
+    r.getCell(4).numFmt = '"₹"#,##0.00';
+  });
+  styleExcelHeaderBlock(expensesSheet, businessName, "Expenses", periodLabel, 4);
+  addExcelFooterRow(expensesSheet, businessName, 4);
 
   const buffer = await workbook.xlsx.writeBuffer();
   triggerDownload(
@@ -319,39 +574,44 @@ export async function exportFullReportToExcel(
 export function exportFullReportToPDF(
   report: ReportData,
   periodLabel: string,
-  filename = "wholesale-crm-report.pdf"
+  filename = "wholesale-crm-report.pdf",
+  businessName = "Wholesale CRM"
 ) {
-  const doc = new jsPDF();
-  doc.setFontSize(15);
-  doc.text("Wholesale CRM — Business Report", 14, 16);
-  doc.setFontSize(10);
-  doc.text(`Period: ${periodLabel}`, 14, 23);
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
 
   autoTable(doc, {
-    startY: 28,
-    head: [["Metric", "Value"]],
+    startY: 30,
+    margin: { top: 30, bottom: 20 },
+    head: [["Summary Metric", "Value"]],
     body: [
-      ["Total Sales", formatINR(report.summary.totalSales)],
-      ["Total Purchases", formatINR(report.summary.totalPurchases)],
-      ["Total Expenses", formatINR(report.summary.totalExpenses)],
-      ["Trading Difference", formatINR(report.summary.tradingDifference)],
-      ["Cash-style Surplus", formatINR(report.summary.cashStyleSurplus)],
-      ["Total Sold PCS", String(report.summary.totalSalesPcs)],
-      ["Total Purchased PCS", String(report.summary.totalPurchasePcs)],
-      ["Average Sale Rate", formatINR(report.summary.averageSaleRate)],
-      ["Average Purchase Rate", formatINR(report.summary.averagePurchaseRate)],
+      ["Total Sales", formatPDFINR(report.summary.totalSales)],
+      ["Total Purchases", formatPDFINR(report.summary.totalPurchases)],
+      ["Total Expenses", formatPDFINR(report.summary.totalExpenses)],
+      ["Trading Difference", formatPDFINR(report.summary.tradingDifference)],
+      ["Cash-style Surplus", formatPDFINR(report.summary.cashStyleSurplus)],
+      ["Total Sold PCS", `${report.summary.totalSalesPcs} PCS`],
+      ["Total Purchased PCS", `${report.summary.totalPurchasePcs} PCS`],
+      ["Balance PCS", `${report.summary.balancePcs} PCS`],
+      ["Average Sale Rate", formatPDFINR(report.summary.averageSaleRate)],
+      ["Average Purchase Rate", formatPDFINR(report.summary.averagePurchaseRate)],
     ],
-    styles: { fontSize: 9 },
+    styles: { fontSize: 9, cellPadding: 2.5 },
     headStyles: { fillColor: [37, 99, 235] },
+    columnStyles: { 1: { halign: "right", fontStyle: "bold" } },
   });
 
   if (report.dailySummary.length > 0) {
-    const nextY = (doc as unknown as { lastAutoTable: { finalY: number } })
-      .lastAutoTable.finalY + 10;
-    doc.setFontSize(12);
+    const nextY =
+      (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable
+        .finalY + 8;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.setTextColor(15, 23, 42);
     doc.text("Daily Summary", 14, nextY);
+
     autoTable(doc, {
-      startY: nextY + 4,
+      startY: nextY + 3,
+      margin: { top: 30, bottom: 20 },
       head: [
         [
           "Date",
@@ -360,24 +620,39 @@ export function exportFullReportToPDF(
           "Expenses",
           "Trading Diff",
           "Cash Surplus",
-          "Sold PCS",
-          "Buy PCS",
+          "Sold",
+          "Buy",
         ],
       ],
       body: report.dailySummary.map((d) => [
         d.date,
-        d.sales.toFixed(2),
-        d.purchases.toFixed(2),
-        d.expenses.toFixed(2),
-        d.tradingDifference.toFixed(2),
-        d.cashStyleSurplus.toFixed(2),
+        formatPDFINR(d.sales),
+        formatPDFINR(d.purchases),
+        formatPDFINR(d.expenses),
+        formatPDFINR(d.tradingDifference),
+        formatPDFINR(d.cashStyleSurplus),
         String(d.salesPcs),
         String(d.purchasePcs),
       ]),
-      styles: { fontSize: 8 },
+      styles: { fontSize: 7.5, cellPadding: 2 },
       headStyles: { fillColor: [15, 23, 42] },
+      columnStyles: {
+        1: { halign: "right" },
+        2: { halign: "right" },
+        3: { halign: "right" },
+        4: { halign: "right" },
+        5: { halign: "right" },
+        6: { halign: "right" },
+        7: { halign: "right" },
+      },
     });
   }
 
+  addPDFHeaderAndFooter(
+    doc,
+    businessName,
+    "Business Report",
+    `Period: ${periodLabel}`
+  );
   doc.save(filename);
 }

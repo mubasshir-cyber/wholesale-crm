@@ -29,8 +29,10 @@ import {
 import {
   formatDisplayDate,
   getDateRangeForPreset,
+  getHeaderDateIST,
   type DatePreset,
 } from "@/lib/date-utils";
+import { useAppSettings } from "@/components/layout/SettingsContext";
 import { cn, formatINR, formatNumber } from "@/lib/utils";
 import {
   exportFullReportToExcel,
@@ -47,9 +49,11 @@ const REPORT_FILTERS: { id: DatePreset; label: string }[] = [
 ];
 
 export default function ReportsPage() {
+  const { settings } = useAppSettings();
   const [preset, setPreset] = React.useState<DatePreset>("this_month");
   const [startDate, setStartDate] = React.useState("");
   const [endDate, setEndDate] = React.useState("");
+  const [generatedDate, setGeneratedDate] = React.useState("");
 
   const [report, setReport] = React.useState<ReportData | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -82,8 +86,10 @@ export default function ReportsPage() {
         const initial = getDateRangeForPreset("this_month");
         setStartDate(initial.startDate);
         setEndDate(initial.endDate);
+        setGeneratedDate(getHeaderDateIST());
         void fetchReport(initial.startDate, initial.endDate);
       } else {
+        setGeneratedDate(getHeaderDateIST());
         void fetchReport();
       }
     }, 0);
@@ -104,8 +110,32 @@ export default function ReportsPage() {
 
   return (
     <div className="space-y-6">
+      {/* Print-Only Branded Header */}
+      <div className="print-only hidden items-center justify-between border-b-2 border-[#0F172A] pb-3">
+        <div className="flex items-center gap-3">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={settings.logo_url || "/logo.svg"}
+            alt={settings.business_name}
+            className="h-10 w-10 rounded-lg object-cover"
+          />
+          <div>
+            <p className="text-base font-bold text-[#0F172A]">
+              {settings.business_name}
+            </p>
+            <p className="text-xs text-[#64748B]">
+              Business Report • Period: {periodLabel}
+            </p>
+          </div>
+        </div>
+        <div className="text-right text-xs text-[#64748B]">
+          {generatedDate && <p>Generated: {generatedDate} IST</p>}
+          <p>Currency: INR (₹)</p>
+        </div>
+      </div>
+
       {/* Header & Actions */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="no-print flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-lg font-semibold text-[#0F172A]">
             Business Reports
@@ -121,7 +151,13 @@ export default function ReportsPage() {
             size="sm"
             disabled={!report}
             onClick={() =>
-              report && exportFullReportToExcel(report, periodLabel)
+              report &&
+              exportFullReportToExcel(
+                report,
+                periodLabel,
+                "wholesale-crm-report.xlsx",
+                settings.business_name
+              )
             }
           >
             <FileSpreadsheet className="h-4 w-4 text-[#16A34A]" />
@@ -132,7 +168,13 @@ export default function ReportsPage() {
             size="sm"
             disabled={!report}
             onClick={() =>
-              report && exportFullReportToPDF(report, periodLabel)
+              report &&
+              exportFullReportToPDF(
+                report,
+                periodLabel,
+                "wholesale-crm-report.pdf",
+                settings.business_name
+              )
             }
           >
             <FileText className="h-4 w-4 text-[#EF4444]" />
@@ -506,6 +548,12 @@ export default function ReportsPage() {
               </Card>
             </TabsContent>
           </Tabs>
+
+          {/* Print-Only Branded Footer */}
+          <div className="print-only hidden items-center justify-between border-t border-[#E2E8F0] pt-3 text-[10px] text-[#64748B]">
+            <span>{settings.business_name} — Confidential Business Statement</span>
+            <span>Generated via Wholesale CRM</span>
+          </div>
         </>
       )}
     </div>

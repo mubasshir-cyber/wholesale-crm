@@ -49,18 +49,39 @@ body {
 }
 
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
   body {
     background: #ffffff !important;
     color: #000000 !important;
+    font-size: 11px !important;
   }
 
   .no-print {
     display: none !important;
   }
 
+  .print-only {
+    display: flex !important;
+  }
+
   .print-full-width {
     width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
+  }
+
+  table {
+    width: 100% !important;
+    font-size: 10px !important;
+  }
+
+  th,
+  td {
+    padding: 5px 6px !important;
+    white-space: nowrap !important;
   }
 }

@@ -49,6 +49,7 @@ import {
 import { DeleteConfirmDialog } from "@/components/forms/DeleteConfirmDialog";
 import { DataPagination } from "@/components/tables/DataPagination";
 import { formatDisplayDate, getTodayIST } from "@/lib/date-utils";
+import { useAppSettings } from "@/components/layout/SettingsContext";
 import { formatINR, formatNumber, roundCurrency } from "@/lib/utils";
 import {
   exportExpensesToExcel,
@@ -73,6 +74,7 @@ interface ExpenseFormValues {
 const PAGE_SIZE = 10;
 
 export default function ExpensesPage() {
+  const { settings } = useAppSettings();
   const [expenses, setExpenses] = React.useState<Expense[]>([]);
   const [categories, setCategories] = React.useState<string[]>([
     ...DEFAULT_EXPENSE_CATEGORIES,
@@ -298,7 +300,13 @@ export default function ExpensesPage() {
             variant="outline"
             size="sm"
             disabled={filteredExpenses.length === 0}
-            onClick={() => exportExpensesToExcel(filteredExpenses)}
+            onClick={() =>
+              exportExpensesToExcel(
+                filteredExpenses,
+                "expenses-export.xlsx",
+                settings.business_name
+              )
+            }
           >
             <FileSpreadsheet className="h-4 w-4 text-[#16A34A]" />
             Excel
@@ -307,7 +315,13 @@ export default function ExpensesPage() {
             variant="outline"
             size="sm"
             disabled={filteredExpenses.length === 0}
-            onClick={() => exportExpensesToPDF(filteredExpenses)}
+            onClick={() =>
+              exportExpensesToPDF(
+                filteredExpenses,
+                "expenses-export.pdf",
+                settings.business_name
+              )
+            }
           >
             <FileText className="h-4 w-4 text-[#EF4444]" />
             PDF

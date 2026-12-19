@@ -50,6 +50,7 @@ import { ProductAutocomplete } from "@/components/forms/ProductAutocomplete";
 import { DeleteConfirmDialog } from "@/components/forms/DeleteConfirmDialog";
 import { DataPagination } from "@/components/tables/DataPagination";
 import { formatDisplayDate, getTodayIST } from "@/lib/date-utils";
+import { useAppSettings } from "@/components/layout/SettingsContext";
 import { formatINR, formatNumber, roundCurrency } from "@/lib/utils";
 import {
   exportPurchasesToExcel,
@@ -75,6 +76,7 @@ interface TradeFormValues {
 const PAGE_SIZE = 10;
 
 export function TradeModuleView({ mode }: { mode: TradeMode }) {
+  const { settings } = useAppSettings();
   const isPurchase = mode === "purchase";
   const endpoint = isPurchase ? "/api/purchases" : "/api/sales";
   const singular = isPurchase ? "Purchase" : "Sale";
@@ -385,8 +387,16 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
             disabled={filteredRecords.length === 0}
             onClick={() =>
               isPurchase
-                ? exportPurchasesToExcel(filteredRecords as Purchase[])
-                : exportSalesToExcel(filteredRecords as Sale[])
+                ? exportPurchasesToExcel(
+                    filteredRecords as Purchase[],
+                    "purchases-export.xlsx",
+                    settings.business_name
+                  )
+                : exportSalesToExcel(
+                    filteredRecords as Sale[],
+                    "sales-export.xlsx",
+                    settings.business_name
+                  )
             }
           >
             <FileSpreadsheet className="h-4 w-4 text-[#16A34A]" />
@@ -398,8 +408,16 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
             disabled={filteredRecords.length === 0}
             onClick={() =>
               isPurchase
-                ? exportPurchasesToPDF(filteredRecords as Purchase[])
-                : exportSalesToPDF(filteredRecords as Sale[])
+                ? exportPurchasesToPDF(
+                    filteredRecords as Purchase[],
+                    "purchases-export.pdf",
+                    settings.business_name
+                  )
+                : exportSalesToPDF(
+                    filteredRecords as Sale[],
+                    "sales-export.pdf",
+                    settings.business_name
+                  )
             }
           >
             <FileText className="h-4 w-4 text-[#EF4444]" />
