@@ -1,0 +1,92 @@
+export const APP_NAME = "Wholesale CRM";
+export const APP_VERSION = "1.0.0";
+export const DEFAULT_CURRENCY = "INR";
+export const DEFAULT_CURRENCY_SYMBOL = "₹";
+export const DEFAULT_TIMEZONE = "Asia/Kolkata";
+
+export const DEFAULT_EXPENSE_CATEGORIES = [
+  "Transport",
+  "Labour",
+  "Rent",
+  "Electricity",
+  "Packaging",
+  "Food",
+  "Miscellaneous",
+] as const;
+
+export const SHEET_TABS = {
+  PURCHASES: "Purchases",
+  SALES: "Sales",
+  EXPENSES: "Expenses",
+  SETTINGS: "Settings",
+  AUDIT_LOG: "Audit_Log",
+} as const;
+
+export const SHEET_HEADERS = {
+  Purchases: [
+    "purchase_id",
+    "date",
+    "product_name",
+    "purchase_rate",
+    "pcs",
+    "total_amount",
+    "notes",
+    "created_at",
+    "updated_at",
+    "is_deleted",
+  ],
+  Sales: [
+    "sale_id",
+    "date",
+    "product_name",
+    "sale_rate",
+    "pcs",
+    "total_amount",
+    "notes",
+    "created_at",
+    "updated_at",
+    "is_deleted",
+  ],
+  Expenses: [
+    "expense_id",
+    "date",
+    "category",
+    "description",
+    "amount",
+    "payment_method",
+    "notes",
+    "created_at",
+    "updated_at",
+    "is_deleted",
+  ],
+  Settings: ["key", "value"],
+  Audit_Log: [
+    "log_id",
+    "action",
+    "module",
+    "record_id",
+    "old_values",
+    "new_values",
+    "timestamp",
+  ],
+} as const;
+
+export const DEFAULT_SETTINGS = {
+  business_name: "Wholesale Business",
+  currency: DEFAULT_CURRENCY,
+  currency_symbol: DEFAULT_CURRENCY_SYMBOL,
+  timezone: DEFAULT_TIMEZONE,
+  expense_categories: [...DEFAULT_EXPENSE_CATEGORIES],
+  application_version: APP_VERSION,
+};
+
+export const PAYMENT_METHODS = [
+  "Cash",
+  "UPI",
+  "Bank Transfer",
+  "Cheque",
+  "Card",
+  "Other",
+] as const;
+
+export const SESSION_COOKIE_NAME = "wcrm_session";

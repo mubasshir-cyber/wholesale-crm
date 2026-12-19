@@ -1,0 +1,44 @@
+"use client";
+
+import React from "react";
+import { Sidebar } from "@/components/layout/Sidebar";
+import { Header } from "@/components/layout/Header";
+import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
+import { cn } from "@/lib/utils";
+
+export function DashboardShell({
+  children,
+  businessName,
+}: {
+  children: React.ReactNode;
+  businessName?: string;
+}) {
+  const [collapsed, setCollapsed] = React.useState(false);
+  const [mobileOpen, setMobileOpen] = React.useState(false);
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC]">
+      <Sidebar
+        collapsed={collapsed}
+        onToggleCollapse={() => setCollapsed((c) => !c)}
+        mobileOpen={mobileOpen}
+        onCloseMobile={() => setMobileOpen(false)}
+        businessName={businessName}
+      />
+      <div
+        className={cn(
+          "flex min-h-screen flex-col transition-all duration-200 print-full-width",
+          collapsed ? "lg:pl-16" : "lg:pl-60"
+        )}
+      >
+        <Header onOpenMobile={() => setMobileOpen(true)} />
+        <main className="flex-1 p-3.5 pb-20 sm:p-6 lg:pb-6 print-full-width">
+          <div className="mx-auto max-w-7xl space-y-5 sm:space-y-6">
+            {children}
+          </div>
+        </main>
+      </div>
+      <MobileBottomNav />
+    </div>
+  );
+}
