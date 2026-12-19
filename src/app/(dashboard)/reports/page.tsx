@@ -70,8 +70,6 @@ export default function ReportsPage() {
     if (cached) {
       setReport(cached);
       setLoading(false);
-    } else if (!report) {
-      setLoading(true);
     }
 
     setError(null);
@@ -90,7 +88,7 @@ export default function ReportsPage() {
     } finally {
       setLoading(false);
     }
-  }, [startDate, endDate, report]);
+  }, [startDate, endDate]);
 
   React.useEffect(() => {
     const timer = setTimeout(() => {

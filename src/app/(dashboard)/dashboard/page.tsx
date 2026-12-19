@@ -53,8 +53,6 @@ export default function DashboardPage() {
     if (cached) {
       setData(cached);
       setLoading(false);
-    } else if (!data) {
-      setLoading(true);
     }
 
     setError(null);
@@ -73,7 +71,7 @@ export default function DashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, [startDate, endDate, data]);
+  }, [startDate, endDate]);
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
