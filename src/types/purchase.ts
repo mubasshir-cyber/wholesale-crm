@@ -6,6 +6,10 @@ export interface Purchase {
   pcs: number;
   total_amount: number;
   notes: string;
+  buyer_name: string;
+  paid_amount: number;
+  balance_amount: number;
+  shop: string;
   created_at: string;
   updated_at: string;
   is_deleted: boolean;
@@ -17,4 +21,7 @@ export interface PurchaseInput {
   purchase_rate: number;
   pcs: number;
   notes?: string;
+  buyer_name?: string;
+  paid_amount?: number;
+  shop?: string;
 }

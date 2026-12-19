@@ -23,12 +23,13 @@ let cachedSheetsClient: sheets_v4.Sheets | null = null;
 let initializedTabs = new Set<string>();
 let initPromise: Promise<void> | null = null;
 
-// Short-lived in-memory read cache per tab (invalidated immediately on any write)
-const READ_CACHE_TTL_MS = 60_000;
+// In-memory read cache per tab (invalidated immediately on any write)
+const READ_CACHE_TTL_MS = 300_000;
 const tabReadCache = new Map<
   SheetTabName,
   { rows: string[][]; expiresAt: number }
 >();
+const inflightReads = new Map<SheetTabName, Promise<string[][]>>();
 
 export function invalidateSheetCache(tab?: SheetTabName): void {
   if (tab) {
@@ -186,39 +187,84 @@ export async function readSheetRows(tab: SheetTabName): Promise<string[][]> {
     return cached.rows;
   }
 
-  await ensureSpreadsheetInitialized();
-  try {
-    const sheets = getSheetsClient();
-    const spreadsheetId = getSpreadsheetId();
-    const resp = await sheets.spreadsheets.values.get({
-      spreadsheetId,
-      range: `${tab}!A2:Z`,
-      valueRenderOption: "UNFORMATTED_VALUE",
-    });
-    const rows = (resp.data.values ?? []).map((row) =>
-      row.map((cell) => (cell === null || cell === undefined ? "" : String(cell)))
-    );
-    tabReadCache.set(tab, {
-      rows,
-      expiresAt: Date.now() + READ_CACHE_TTL_MS,
-    });
-    return rows;
-  } catch (error) {
-    if (error instanceof SheetsConfigError || error instanceof SheetsApiError) {
-      throw error;
-    }
-    const msg = error instanceof Error ? error.message : "Unknown error";
-    throw new SheetsApiError(`Failed to read ${tab}: ${msg}`);
+  const inflight = inflightReads.get(tab);
+  if (inflight) {
+    return inflight;
   }
+
+  const promise = (async () => {
+    await ensureSpreadsheetInitialized();
+    try {
+      const sheets = getSheetsClient();
+      const spreadsheetId = getSpreadsheetId();
+      const resp = await sheets.spreadsheets.values.get({
+        spreadsheetId,
+        range: `${tab}!A2:Z`,
+        valueRenderOption: "UNFORMATTED_VALUE",
+      });
+      const rows = (resp.data.values ?? []).map((row) =>
+        row.map((cell) => (cell === null || cell === undefined ? "" : String(cell)))
+      );
+      tabReadCache.set(tab, {
+        rows,
+        expiresAt: Date.now() + READ_CACHE_TTL_MS,
+      });
+      return rows;
+    } catch (error) {
+      if (error instanceof SheetsConfigError || error instanceof SheetsApiError) {
+        throw error;
+      }
+      const msg = error instanceof Error ? error.message : "Unknown error";
+      throw new SheetsApiError(`Failed to read ${tab}: ${msg}`);
+    } finally {
+      inflightReads.delete(tab);
+    }
+  })();
+
+  inflightReads.set(tab, promise);
+  return promise;
 }
 
 /**
- * Appends a single row to a tab. Must be called inside withWriteLock for mutations.
+ * Warms the server-side read cache for multiple tabs in a single Google Sheets batchGet call.
  */
-export async function appendSheetRow(
+export async function preloadTabs(tabs: SheetTabName[]): Promise<void> {
+  const now = Date.now();
+  const missing = tabs.filter((t) => {
+    const cached = tabReadCache.get(t);
+    return !cached || cached.expiresAt <= now;
+  });
+  if (missing.length === 0) return;
+
+  await ensureSpreadsheetInitialized();
+  const sheets = getSheetsClient();
+  const spreadsheetId = getSpreadsheetId();
+  const resp = await sheets.spreadsheets.values.batchGet({
+    spreadsheetId,
+    ranges: missing.map((t) => `${t}!A2:Z`),
+    valueRenderOption: "UNFORMATTED_VALUE",
+  });
+
+  const valueRanges = resp.data.valueRanges ?? [];
+  const expiresAt = Date.now() + READ_CACHE_TTL_MS;
+  missing.forEach((tab, idx) => {
+    const rawValues = valueRanges[idx]?.values ?? [];
+    const rows = rawValues.map((row) =>
+      row.map((cell) => (cell === null || cell === undefined ? "" : String(cell)))
+    );
+    tabReadCache.set(tab, { rows, expiresAt });
+  });
+}
+
+/**
+ * Appends one or more rows to a tab in a single API call.
+ * Must be called inside withWriteLock for mutations.
+ */
+export async function appendSheetRows(
   tab: SheetTabName,
-  row: (string | number | boolean)[]
+  rows: (string | number | boolean)[][]
 ): Promise<void> {
+  if (rows.length === 0) return;
   await ensureSpreadsheetInitialized();
   try {
     const sheets = getSheetsClient();
@@ -229,7 +275,7 @@ export async function appendSheetRow(
       valueInputOption: "RAW",
       insertDataOption: "INSERT_ROWS",
       requestBody: {
-        values: [row],
+        values: rows,
       },
     });
     invalidateSheetCache(tab);
@@ -240,6 +286,16 @@ export async function appendSheetRow(
     const msg = error instanceof Error ? error.message : "Unknown error";
     throw new SheetsApiError(`Failed to append to ${tab}: ${msg}`);
   }
+}
+
+/**
+ * Appends a single row to a tab. Must be called inside withWriteLock for mutations.
+ */
+export async function appendSheetRow(
+  tab: SheetTabName,
+  row: (string | number | boolean)[]
+): Promise<void> {
+  return appendSheetRows(tab, [row]);
 }
 
 /**

@@ -22,6 +22,30 @@ export const settingsSchema = z.object({
     )
     .min(1, "At least one expense category is required")
     .max(30, "Maximum 30 expense categories allowed"),
+  shops: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1, "Shop name cannot be empty")
+        .max(60, "Shop name is too long")
+    )
+    .min(1, "At least one shop is required")
+    .max(10, "Maximum 10 shops allowed")
+    .optional(),
+  shop_profiles: z
+    .record(
+      z.string(),
+      z.object({
+        business_name: z.string().trim().max(100).optional(),
+        logo_url: z.string().trim().max(45000).optional(),
+        expense_categories: z
+          .array(z.string().trim().min(1).max(60))
+          .max(30)
+          .optional(),
+      })
+    )
+    .optional(),
 });
 
 export type SettingsSchemaInput = z.infer<typeof settingsSchema>;

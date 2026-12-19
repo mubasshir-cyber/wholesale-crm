@@ -30,6 +30,7 @@ import { DataPagination } from "@/components/tables/DataPagination";
 import { formatDisplayDate } from "@/lib/date-utils";
 import { formatINR, formatNumber, roundCurrency } from "@/lib/utils";
 import { getClientCache, setClientCache } from "@/lib/client-cache";
+import { useAppSettings } from "@/components/layout/SettingsContext";
 import type { Purchase } from "@/types/purchase";
 import type { Sale } from "@/types/sale";
 import type { Expense } from "@/types/expense";
@@ -39,6 +40,7 @@ type TxType = "purchase" | "sale" | "expense";
 interface UnifiedTransaction {
   id: string;
   type: TxType;
+  shop: string;
   date: string;
   createdAt: string;
   title: string;
@@ -51,6 +53,7 @@ interface UnifiedTransaction {
 const PAGE_SIZE = 15;
 
 export default function TransactionsPage() {
+  const { activeShop } = useAppSettings();
   const [items, setItems] = React.useState<UnifiedTransaction[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
@@ -98,6 +101,7 @@ export default function TransactionsPage() {
         (p) => ({
           id: `purchase-${p.purchase_id}`,
           type: "purchase",
+          shop: p.shop || "Shop 1",
           date: p.date,
           createdAt: p.created_at,
           title: p.product_name || "Purchase Entry",
@@ -111,6 +115,7 @@ export default function TransactionsPage() {
       const sales: UnifiedTransaction[] = (sJson.data as Sale[]).map((s) => ({
         id: `sale-${s.sale_id}`,
         type: "sale",
+        shop: s.shop || "Shop 1",
         date: s.date,
         createdAt: s.created_at,
         title: s.product_name || "Sale Entry",
@@ -124,6 +129,7 @@ export default function TransactionsPage() {
         (e) => ({
           id: `expense-${e.expense_id}`,
           type: "expense",
+          shop: e.shop || "Shop 1",
           date: e.date,
           createdAt: e.created_at,
           title: e.description || e.category || "Expense Entry",
@@ -158,6 +164,7 @@ export default function TransactionsPage() {
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = items.filter((item) => {
+      if (activeShop !== "all" && item.shop !== activeShop) return false;
       if (typeFilter !== "all" && item.type !== typeFilter) return false;
       if (
         q &&
@@ -182,7 +189,7 @@ export default function TransactionsPage() {
         ? b.createdAt.localeCompare(a.createdAt)
         : a.createdAt.localeCompare(b.createdAt);
     });
-  }, [items, typeFilter, search, startDate, endDate, sortDir]);
+  }, [items, activeShop, typeFilter, search, startDate, endDate, sortDir]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -366,6 +373,7 @@ export default function TransactionsPage() {
                   </button>
                 </TableHead>
                 <TableHead>Type</TableHead>
+                <TableHead>Shop</TableHead>
                 <TableHead>Item / Description</TableHead>
                 <TableHead>Rate / Category</TableHead>
                 <TableHead className="text-right">PCS</TableHead>
@@ -395,6 +403,9 @@ export default function TransactionsPage() {
                           ? "Purchase"
                           : "Expense"}
                     </Badge>
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    <Badge variant="secondary">{tx.shop}</Badge>
                   </TableCell>
                   <TableCell className="font-medium text-[#0F172A]">
                     {tx.title}

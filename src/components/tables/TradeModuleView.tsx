@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { CurrencyInput } from "@/components/ui/currency-input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -65,8 +66,10 @@ import {
 } from "@/lib/exports/export-utils";
 import { purchaseSchema } from "@/lib/validations/purchase";
 import { saleSchema } from "@/lib/validations/sale";
+import { PAYMENT_METHODS } from "@/config/constants";
 import type { Purchase } from "@/types/purchase";
 import type { Sale } from "@/types/sale";
+import type { PartyWithBalance } from "@/types/party";
 
 type TradeMode = "purchase" | "sale";
 
@@ -81,15 +84,27 @@ interface TradeFormValues {
 const PAGE_SIZE = 10;
 
 export function TradeModuleView({ mode }: { mode: TradeMode }) {
-  const { settings } = useAppSettings();
+  const { settings, activeSettings, activeShop } = useAppSettings();
   const isPurchase = mode === "purchase";
   const endpoint = isPurchase ? "/api/purchases" : "/api/sales";
   const singular = isPurchase ? "Purchase" : "Sale";
   const plural = isPurchase ? "Purchases" : "Sales";
 
   const [records, setRecords] = React.useState<(Purchase | Sale)[]>([]);
-  const [totalPurchasedPcs, setTotalPurchasedPcs] = React.useState<number>(0);
+  const [allPurchases, setAllPurchases] = React.useState<Purchase[]>([]);
+  const [parties, setParties] = React.useState<PartyWithBalance[]>([]);
   const [suggestions, setSuggestions] = React.useState<string[]>([]);
+
+  // Bidirectional Total Amount state + Buyer/Customer payment state
+  const [totalAmountInput, setTotalAmountInput] = React.useState<string>("0");
+  const [partySearch, setPartySearch] = React.useState("");
+  const [partyDropdownOpen, setPartyDropdownOpen] = React.useState(false);
+  const [selectedParty, setSelectedParty] =
+    React.useState<PartyWithBalance | null>(null);
+  const [payingNow, setPayingNow] = React.useState<string>("");
+  const [paymentMethod, setPaymentMethod] = React.useState<string>("Cash");
+  const [itemShop, setItemShop] = React.useState<string>("Shop 1");
+  const partyBoxRef = React.useRef<HTMLDivElement>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -106,11 +121,9 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
   const [editingItem, setEditingItem] = React.useState<Purchase | Sale | null>(
     null
   );
-  const [saving, setSaving] = React.useState(false);
   const [deleteTarget, setDeleteTarget] = React.useState<
     Purchase | Sale | null
   >(null);
-  const [deleting, setDeleting] = React.useState(false);
 
   const form = useForm<TradeFormValues>({
     defaultValues: {
@@ -128,6 +141,34 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
     (Number(watchRate) || 0) * (Number(watchPcs) || 0)
   );
 
+  React.useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (
+        partyBoxRef.current &&
+        !partyBoxRef.current.contains(e.target as Node)
+      ) {
+        setPartyDropdownOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const filteredParties = React.useMemo(() => {
+    const shopParties = parties.filter(
+      (c) => (c.shop || "Shop 1") === itemShop
+    );
+    const q = partySearch.trim().toLowerCase();
+    if (!q) return shopParties.slice(0, 12);
+    return shopParties
+      .filter(
+        (c) =>
+          c.name.toLowerCase().includes(q) ||
+          c.phone.toLowerCase().includes(q)
+      )
+      .slice(0, 12);
+  }, [parties, partySearch, itemShop]);
+
   const fetchData = React.useCallback(async () => {
     const cachedList = getClientCache<(Purchase | Sale)[]>(endpoint);
     const cachedProducts = getClientCache<string[]>("/api/products");
@@ -135,13 +176,17 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
       ? null
       : getClientCache<Purchase[]>("/api/purchases");
 
+    const partyEndpoint = isPurchase
+      ? "/api/parties?type=buyer"
+      : "/api/parties?type=customer";
+    const cachedParties = getClientCache<PartyWithBalance[]>(partyEndpoint);
+    if (cachedParties) setParties(cachedParties);
+
     if (cachedList) {
       setRecords(cachedList);
       if (cachedProducts) setSuggestions(cachedProducts);
       if (cachedPurchases) {
-        setTotalPurchasedPcs(
-          cachedPurchases.reduce((sum, p) => sum + (Number(p.pcs) || 0), 0)
-        );
+        setAllPurchases(cachedPurchases);
       }
       setLoading(false);
     } else {
@@ -150,10 +195,11 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
 
     setError(null);
     try {
-      const [listRes, prodRes, purchasesRes] = await Promise.all([
+      const [listRes, prodRes, purchasesRes, partyRes] = await Promise.all([
         fetch(endpoint),
         fetch("/api/products"),
         isPurchase ? Promise.resolve(null) : fetch("/api/purchases"),
+        fetch(partyEndpoint),
       ]);
 
       const listJson = await listRes.json();
@@ -168,11 +214,15 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
         const purJson = await purchasesRes.json();
         if (purJson.success && Array.isArray(purJson.data)) {
           setClientCache("/api/purchases", purJson.data);
-          const sumPcs = (purJson.data as Purchase[]).reduce(
-            (sum, p) => sum + (Number(p.pcs) || 0),
-            0
-          );
-          setTotalPurchasedPcs(sumPcs);
+          setAllPurchases(purJson.data as Purchase[]);
+        }
+      }
+
+      if (partyRes.ok) {
+        const partyJson = await partyRes.json();
+        if (partyJson.success && Array.isArray(partyJson.data)) {
+          setParties(partyJson.data);
+          setClientCache(partyEndpoint, partyJson.data);
         }
       }
 
@@ -211,7 +261,19 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
   const filteredRecords = React.useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = records.filter((item) => {
-      if (q && !item.product_name.toLowerCase().includes(q)) return false;
+      if (activeShop !== "all" && (item.shop || "Shop 1") !== activeShop) {
+        return false;
+      }
+      const partyName = isPurchase
+        ? (item as Purchase).buyer_name || ""
+        : (item as Sale).customer_name || "";
+      if (
+        q &&
+        !item.product_name.toLowerCase().includes(q) &&
+        !partyName.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
       if (
         productFilter !== "all" &&
         item.product_name.toLowerCase() !== productFilter.toLowerCase()
@@ -228,7 +290,7 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
         ? b.date.localeCompare(a.date)
         : a.date.localeCompare(b.date)
     );
-  }, [records, search, productFilter, startDate, endDate, sortDir]);
+  }, [records, activeShop, isPurchase, search, productFilter, startDate, endDate, sortDir]);
 
   const totalPages = Math.max(1, Math.ceil(filteredRecords.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -247,12 +309,23 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
     );
   }, [filteredRecords]);
 
+  const totalPurchasedPcs = React.useMemo(() => {
+    if (isPurchase) return 0;
+    return allPurchases
+      .filter((p) => activeShop === "all" || (p.shop || "Shop 1") === activeShop)
+      .reduce((sum, p) => sum + (Number(p.pcs) || 0), 0);
+  }, [isPurchase, allPurchases, activeShop]);
+
   const totalAllSoldPcs = React.useMemo(
     () =>
       isPurchase
         ? 0
-        : records.reduce((sum, r) => sum + (Number(r.pcs) || 0), 0),
-    [isPurchase, records]
+        : records
+            .filter(
+              (r) => activeShop === "all" || (r.shop || "Shop 1") === activeShop
+            )
+            .reduce((sum, r) => sum + (Number(r.pcs) || 0), 0),
+    [isPurchase, records, activeShop]
   );
 
   const availableBalancePcs = React.useMemo(() => {
@@ -262,12 +335,28 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
 
   const modalAvailableBalancePcs = React.useMemo(() => {
     if (isPurchase) return 0;
-    const editingPcs = editingItem ? Number(editingItem.pcs) || 0 : 0;
-    return totalPurchasedPcs - (totalAllSoldPcs - editingPcs);
-  }, [isPurchase, totalPurchasedPcs, totalAllSoldPcs, editingItem]);
+    const shopPurPcs = allPurchases
+      .filter((p) => (p.shop || "Shop 1") === itemShop)
+      .reduce((sum, p) => sum + (Number(p.pcs) || 0), 0);
+    const editingId = editingItem ? (editingItem as Sale).sale_id : null;
+    const shopSoldPcs = records
+      .filter(
+        (r) =>
+          (r.shop || "Shop 1") === itemShop &&
+          (r as Sale).sale_id !== editingId
+      )
+      .reduce((sum, r) => sum + (Number(r.pcs) || 0), 0);
+    return shopPurPcs - shopSoldPcs;
+  }, [isPurchase, allPurchases, records, itemShop, editingItem]);
 
   function openAddDialog() {
     setEditingItem(null);
+    setSelectedParty(null);
+    setPartySearch("");
+    setPayingNow("");
+    setPaymentMethod("Cash");
+    setItemShop(activeShop === "all" ? settings.shops[0] || "Shop 1" : activeShop);
+    setTotalAmountInput("0");
     form.reset({
       date: getTodayIST(),
       product_name: "",
@@ -280,9 +369,18 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
 
   function openEditDialog(item: Purchase | Sale) {
     setEditingItem(item);
+    setSelectedParty(null);
+    const existingPartyName = isPurchase
+      ? (item as Purchase).buyer_name || ""
+      : (item as Sale).customer_name || "";
+    setPartySearch(existingPartyName);
+    const existingPaid = item.paid_amount ?? 0;
+    setPayingNow(existingPaid > 0 ? String(existingPaid) : "");
+    setItemShop(item.shop || "Shop 1");
     const rate = isPurchase
       ? (item as Purchase).purchase_rate
       : (item as Sale).sale_rate;
+    setTotalAmountInput(String(item.total_amount));
     form.reset({
       date: item.date,
       product_name: item.product_name,
@@ -293,9 +391,42 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
     setFormOpen(true);
   }
 
+  function handleRateInputChange(safeRate: number) {
+    form.setValue("rate", safeRate);
+    const pcs = Number(form.getValues("pcs")) || 0;
+    setTotalAmountInput(String(roundCurrency(safeRate * pcs)));
+  }
+
+  function handlePcsInputChange(raw: string) {
+    const cleaned = raw.replace(/\D/g, "");
+    const safePcs = cleaned ? Number(cleaned) : 0;
+    form.setValue("pcs", safePcs);
+    const rate = Number(form.getValues("rate")) || 0;
+    if (rate > 0) {
+      setTotalAmountInput(String(roundCurrency(rate * safePcs)));
+    } else {
+      const amt = Number(totalAmountInput) || 0;
+      if (amt > 0 && safePcs > 0) {
+        form.setValue("rate", roundCurrency(amt / safePcs));
+      } else {
+        setTotalAmountInput("0");
+      }
+    }
+  }
+
+  function handleTotalAmountInputChange(safeAmt: number, rawFormatted: string) {
+    setTotalAmountInput(rawFormatted ? String(safeAmt) : "");
+    const pcs = Number(form.getValues("pcs")) || 0;
+    if (pcs > 0) {
+      form.setValue("rate", roundCurrency(safeAmt / pcs));
+    }
+  }
+
   async function onSubmit(values: TradeFormValues) {
     const safeRate = Number.isFinite(values.rate) ? values.rate : 0;
     const safePcs = Number.isFinite(values.pcs) ? values.pcs : 0;
+    const resolvedPartyName = selectedParty?.name || partySearch.trim();
+    const paidAmt = roundCurrency(Number(payingNow) || 0);
     const payload = isPurchase
       ? {
           date: values.date,
@@ -303,6 +434,15 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
           purchase_rate: safeRate,
           pcs: safePcs,
           notes: values.notes ?? "",
+          buyer_name: resolvedPartyName,
+          paid_amount: paidAmt,
+          shop: itemShop,
+          ...(!editingItem && selectedParty
+            ? {
+                buyer_id: selectedParty.party_id,
+                payment_method: paymentMethod,
+              }
+            : {}),
         }
       : {
           date: values.date,
@@ -310,6 +450,15 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
           sale_rate: safeRate,
           pcs: safePcs,
           notes: values.notes ?? "",
+          customer_name: resolvedPartyName,
+          paid_amount: paidAmt,
+          shop: itemShop,
+          ...(!editingItem && selectedParty
+            ? {
+                customer_id: selectedParty.party_id,
+                payment_method: paymentMethod,
+              }
+            : {}),
         };
 
     const schema = isPurchase ? purchaseSchema : saleSchema;
@@ -329,14 +478,73 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
       return;
     }
 
-    setSaving(true);
-    try {
-      const id = editingItem
-        ? isPurchase
-          ? (editingItem as Purchase).purchase_id
-          : (editingItem as Sale).sale_id
-        : null;
+    const id = editingItem
+      ? isPurchase
+        ? (editingItem as Purchase).purchase_id
+        : (editingItem as Sale).sale_id
+      : null;
 
+    const prevRecords = records;
+    const tempId = id ?? `temp-${crypto.randomUUID()}`;
+    const nowIso = new Date().toISOString();
+    const totalAmount = roundCurrency(safeRate * safePcs);
+
+    const balanceAmt = resolvedPartyName
+      ? roundCurrency(Math.max(0, totalAmount - paidAmt))
+      : 0;
+
+    const optimisticRecord: Purchase | Sale = isPurchase
+      ? {
+          purchase_id: tempId,
+          date: validation.data.date,
+          product_name: validation.data.product_name,
+          purchase_rate: safeRate,
+          pcs: safePcs,
+          total_amount: totalAmount,
+          notes: validation.data.notes ?? "",
+          buyer_name: resolvedPartyName,
+          paid_amount: paidAmt,
+          balance_amount: balanceAmt,
+          shop: itemShop,
+          created_at: editingItem?.created_at ?? nowIso,
+          updated_at: nowIso,
+          is_deleted: false,
+        }
+      : {
+          sale_id: tempId,
+          date: validation.data.date,
+          product_name: validation.data.product_name,
+          sale_rate: safeRate,
+          pcs: safePcs,
+          total_amount: totalAmount,
+          notes: validation.data.notes ?? "",
+          customer_name: resolvedPartyName,
+          paid_amount: paidAmt,
+          balance_amount: balanceAmt,
+          shop: itemShop,
+          created_at: editingItem?.created_at ?? nowIso,
+          updated_at: nowIso,
+          is_deleted: false,
+        };
+
+    // Optimistically update UI & close modal immediately
+    const nextRecords = id
+      ? records.map((r) => {
+          const rId = isPurchase
+            ? (r as Purchase).purchase_id
+            : (r as Sale).sale_id;
+          return rId === id ? optimisticRecord : r;
+        })
+      : [optimisticRecord, ...records];
+
+    setRecords(nextRecords);
+    setClientCache(endpoint, nextRecords);
+    setFormOpen(false);
+    toast.success(
+      id ? `${singular} updated successfully` : `${singular} added successfully`
+    );
+
+    try {
       const res = await fetch(id ? `${endpoint}/${id}` : endpoint, {
         method: id ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
@@ -348,16 +556,21 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
         throw new Error(json.error || `Failed to save ${singular.toLowerCase()}`);
       }
 
-      toast.success(
-        id ? `${singular} updated successfully` : `${singular} added successfully`
-      );
       invalidateClientCache();
-      setFormOpen(false);
-      await fetchData();
+      // Silently replace temp record with server record
+      setRecords((curr) =>
+        curr.map((r) => {
+          const rId = isPurchase
+            ? (r as Purchase).purchase_id
+            : (r as Sale).sale_id;
+          return rId === tempId ? json.data : r;
+        })
+      );
+      void fetchData();
     } catch (err) {
+      setRecords(prevRecords);
+      setClientCache(endpoint, prevRecords);
       toast.error(err instanceof Error ? err.message : "Failed to save record");
-    } finally {
-      setSaving(false);
     }
   }
 
@@ -367,21 +580,31 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
       ? (deleteTarget as Purchase).purchase_id
       : (deleteTarget as Sale).sale_id;
 
-    setDeleting(true);
+    const prevRecords = records;
+    const nextRecords = records.filter((r) => {
+      const rId = isPurchase
+        ? (r as Purchase).purchase_id
+        : (r as Sale).sale_id;
+      return rId !== id;
+    });
+
+    setRecords(nextRecords);
+    setClientCache(endpoint, nextRecords);
+    setDeleteTarget(null);
+    toast.success(`${singular} deleted`);
+
     try {
       const res = await fetch(`${endpoint}/${id}`, { method: "DELETE" });
       const json = await res.json();
       if (!res.ok || !json.success) {
         throw new Error(json.error || `Failed to delete ${singular.toLowerCase()}`);
       }
-      toast.success(`${singular} deleted`);
       invalidateClientCache();
-      setDeleteTarget(null);
-      await fetchData();
+      void fetchData();
     } catch (err) {
+      setRecords(prevRecords);
+      setClientCache(endpoint, prevRecords);
       toast.error(err instanceof Error ? err.message : "Failed to delete");
-    } finally {
-      setDeleting(false);
     }
   }
 
@@ -421,12 +644,12 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
                 ? exportPurchasesToExcel(
                     filteredRecords as Purchase[],
                     "purchases-export.xlsx",
-                    settings.business_name
+                    activeSettings.business_name
                   )
                 : exportSalesToExcel(
                     filteredRecords as Sale[],
                     "sales-export.xlsx",
-                    settings.business_name
+                    activeSettings.business_name
                   )
             }
           >
@@ -442,12 +665,12 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
                 ? exportPurchasesToPDF(
                     filteredRecords as Purchase[],
                     "purchases-export.pdf",
-                    settings.business_name
+                    activeSettings.business_name
                   )
                 : exportSalesToPDF(
                     filteredRecords as Sale[],
                     "sales-export.pdf",
-                    settings.business_name
+                    activeSettings.business_name
                   )
             }
           >
@@ -609,11 +832,15 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
                   </button>
                 </TableHead>
                 <TableHead>Product Name</TableHead>
+                <TableHead>Shop</TableHead>
+                <TableHead>{isPurchase ? "Buyer" : "Customer"}</TableHead>
                 <TableHead className="text-right">
                   {isPurchase ? "Purchase Rate" : "Sale Rate"}
                 </TableHead>
                 <TableHead className="text-right">Qty (PCS)</TableHead>
                 <TableHead className="text-right">Total Amount</TableHead>
+                <TableHead className="text-right">Paid</TableHead>
+                <TableHead className="text-right">Balance</TableHead>
                 <TableHead>Notes</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
@@ -635,6 +862,14 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
                     <TableCell className="font-medium text-[#0F172A]">
                       {item.product_name || "—"}
                     </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <Badge variant="secondary">{item.shop || "Shop 1"}</Badge>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-[#475569]">
+                      {(isPurchase
+                        ? (item as Purchase).buyer_name
+                        : (item as Sale).customer_name) || "—"}
+                    </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {formatINR(rate)}
                     </TableCell>
@@ -649,6 +884,18 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
                       }`}
                     >
                       {formatINR(item.total_amount)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums text-[#475569]">
+                      {item.paid_amount > 0 ? formatINR(item.paid_amount) : "—"}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {item.balance_amount > 0 ? (
+                        <Badge variant="destructive">
+                          {formatINR(item.balance_amount)}
+                        </Badge>
+                      ) : (
+                        <span className="text-[#64748B]">₹0.00</span>
+                      )}
                     </TableCell>
                     <TableCell className="max-w-[200px] truncate text-[#64748B]">
                       {item.notes || "—"}
@@ -704,8 +951,8 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-3.5">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4">
               <div className="space-y-1.5">
                 <Label htmlFor="trade-date">{singular} Date</Label>
                 <Input
@@ -716,6 +963,28 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
               </div>
 
               <div className="space-y-1.5">
+                <Label htmlFor="trade-shop">Shop</Label>
+                <Select
+                  value={itemShop}
+                  onValueChange={(v) => {
+                    setItemShop(v);
+                    setSelectedParty(null);
+                  }}
+                >
+                  <SelectTrigger id="trade-shop">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {settings.shops.map((s) => (
+                      <SelectItem key={s} value={s}>
+                        {s}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="col-span-2 space-y-1.5 sm:col-span-1">
                 <Label htmlFor="trade-product">Product Name</Label>
                 <Controller
                   control={form.control}
@@ -732,47 +1001,208 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-3 gap-2 sm:gap-4">
               <div className="space-y-1.5">
-                <Label htmlFor="trade-rate">
-                  {isPurchase ? "Purchase Rate (₹)" : "Sale Rate (₹)"}
+                <Label htmlFor="trade-rate" className="text-xs sm:text-sm">
+                  {isPurchase ? "Rate (₹)" : "Sale Rate"}
                 </Label>
-                <Input
+                <CurrencyInput
                   id="trade-rate"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  {...form.register("rate", { valueAsNumber: true })}
+                  placeholder="0"
+                  value={Number.isFinite(watchRate) ? watchRate : ""}
+                  onValueChange={(num) => handleRateInputChange(num)}
                 />
               </div>
 
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="trade-pcs">Quantity (PCS)</Label>
+                <div className="flex items-center justify-between gap-1">
+                  <Label htmlFor="trade-pcs" className="text-xs sm:text-sm">
+                    Qty (PCS)
+                  </Label>
                   {!isPurchase && (
-                    <span className="text-[11px] font-medium text-[#64748B]">
-                      Balance: {formatNumber(Math.max(0, modalAvailableBalancePcs))} PCS
+                    <span className="hidden text-[11px] font-medium text-[#64748B] sm:inline">
+                      Bal: {formatNumber(Math.max(0, modalAvailableBalancePcs))}
                     </span>
                   )}
                 </div>
                 <Input
                   id="trade-pcs"
-                  type="number"
-                  step="1"
-                  min="0"
-                  max={!isPurchase ? Math.max(0, modalAvailableBalancePcs) : undefined}
-                  {...form.register("pcs", { valueAsNumber: true })}
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="0"
+                  value={
+                    Number.isFinite(watchPcs) && watchPcs > 0
+                      ? formatNumber(watchPcs)
+                      : ""
+                  }
+                  onChange={(e) => handlePcsInputChange(e.target.value)}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="trade-amount" className="text-xs sm:text-sm">
+                  Total (₹)
+                </Label>
+                <CurrencyInput
+                  id="trade-amount"
+                  placeholder="0"
+                  value={totalAmountInput}
+                  onValueChange={(num, raw) =>
+                    handleTotalAmountInputChange(num, raw)
+                  }
                 />
               </div>
             </div>
 
-            <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3 flex items-center justify-between">
-              <span className="text-xs font-medium text-[#64748B]">
-                Calculated Total Amount
-              </span>
-              <span className="text-base font-bold text-[#0F172A] tabular-nums">
-                {formatINR(liveTotal)}
-              </span>
+            <div className="space-y-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
+              <div ref={partyBoxRef} className="relative space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="trade-party">
+                    {isPurchase ? "Buyer" : "Customer"} (Optional — for Due &amp; Payment)
+                  </Label>
+                  {(selectedParty || partySearch) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedParty(null);
+                        setPartySearch("");
+                        const existingPaid = editingItem ? editingItem.paid_amount ?? 0 : 0;
+    setPayingNow(existingPaid > 0 ? String(existingPaid) : "");
+                      }}
+                      className="text-[11px] font-medium text-[#EF4444] hover:underline cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <Input
+                  id="trade-party"
+                  value={partySearch}
+                  placeholder={`Search ${isPurchase ? "buyer" : "customer"} by name or phone...`}
+                  autoComplete="off"
+                  onFocus={() => setPartyDropdownOpen(true)}
+                  onChange={(e) => {
+                    setPartySearch(e.target.value);
+                    setSelectedParty(null);
+                    setPartyDropdownOpen(true);
+                  }}
+                />
+                {partyDropdownOpen && filteredParties.length > 0 && (
+                  <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-44 overflow-y-auto rounded-lg border border-[#E2E8F0] bg-white p-1 shadow-md">
+                    {filteredParties.map((c) => (
+                      <button
+                        key={c.party_id}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setSelectedParty(c);
+                          setPartySearch(c.name);
+                          setPartyDropdownOpen(false);
+                        }}
+                        className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-[#F1F5F9] cursor-pointer"
+                      >
+                        <div>
+                          <p className="font-medium text-[#0F172A]">{c.name}</p>
+                          {c.phone && (
+                            <p className="text-[11px] text-[#64748B]">{c.phone}</p>
+                          )}
+                        </div>
+                        <span
+                          className={`font-semibold tabular-nums ${
+                            c.balance > 0 ? "text-[#EF4444]" : "text-[#16A34A]"
+                          }`}
+                        >
+                          Due: {formatINR(c.balance)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {!editingItem && selectedParty && (
+                <div className="space-y-3 border-t border-[#E2E8F0] pt-3">
+                  <div className="grid grid-cols-3 gap-2 text-xs">
+                    <div className="rounded-md bg-white p-2 border border-[#E2E8F0]">
+                      <p className="text-[#64748B]">Previous Due</p>
+                      <p className="mt-0.5 font-semibold text-[#EF4444] tabular-nums">
+                        {formatINR(selectedParty.balance)}
+                      </p>
+                    </div>
+                    <div className="rounded-md bg-white p-2 border border-[#E2E8F0]">
+                      <p className="text-[#64748B]">
+                        New {isPurchase ? "Purchase" : "Sale"}
+                      </p>
+                      <p className="mt-0.5 font-semibold text-[#2563EB] tabular-nums">
+                        {formatINR(liveTotal)}
+                      </p>
+                    </div>
+                    <div className="rounded-md bg-white p-2 border border-[#E2E8F0]">
+                      <p className="text-[#64748B]">Total Payable</p>
+                      <p className="mt-0.5 font-bold text-[#0F172A] tabular-nums">
+                        {formatINR(roundCurrency(selectedParty.balance + liveTotal))}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                    <div className="space-y-1">
+                      <Label htmlFor="paying-now">Paying Now (₹)</Label>
+                      <CurrencyInput
+                        id="paying-now"
+                        value={payingNow}
+                        onValueChange={(num, raw) =>
+                          setPayingNow(raw ? String(num) : "")
+                        }
+                        placeholder="0"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label>Payment Method</Label>
+                      <Select
+                        value={paymentMethod}
+                        onValueChange={setPaymentMethod}
+                      >
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {PAYMENT_METHODS.map((pm) => (
+                            <SelectItem key={pm} value={pm}>
+                              {pm}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between rounded-md bg-white px-3 py-2 border border-[#E2E8F0] text-xs">
+                    <span className="font-medium text-[#64748B]">
+                      New Remaining Balance
+                    </span>
+                    <span
+                      className={`text-sm font-bold tabular-nums ${
+                        roundCurrency(
+                          selectedParty.balance +
+                            liveTotal -
+                            (Number(payingNow) || 0)
+                        ) > 0
+                          ? "text-[#EF4444]"
+                          : "text-[#16A34A]"
+                      }`}
+                    >
+                      {formatINR(
+                        roundCurrency(
+                          selectedParty.balance +
+                            liveTotal -
+                            (Number(payingNow) || 0)
+                        )
+                      )}
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="space-y-1.5">
@@ -789,16 +1219,11 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
                 type="button"
                 variant="outline"
                 onClick={() => setFormOpen(false)}
-                disabled={saving}
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={saving}>
-                {saving
-                  ? "Saving..."
-                  : editingItem
-                    ? `Update ${singular}`
-                    : `Save ${singular}`}
+              <Button type="submit">
+                {editingItem ? `Update ${singular}` : `Save ${singular}`}
               </Button>
             </DialogFooter>
           </form>
@@ -811,7 +1236,6 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
         onOpenChange={(open) => !open && setDeleteTarget(null)}
         title={`Delete ${singular}`}
         description={`Are you sure you want to delete "${deleteTarget?.product_name}" (${formatDisplayDate(deleteTarget?.date ?? "")})?`}
-        loading={deleting}
         onConfirm={handleConfirmDelete}
       />
     </div>

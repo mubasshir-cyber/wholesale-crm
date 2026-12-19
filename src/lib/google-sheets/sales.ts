@@ -26,17 +26,31 @@ function parseBool(val: string | undefined): boolean {
 }
 
 function rowToSale(row: string[]): Sale {
+  const totalAmount = Number(row[5] ?? 0) || 0;
+  const customerName = row[10] ?? "";
+  const paidAmount = Number(row[11] ?? 0) || 0;
+  const hasStoredBalance = row[12] !== undefined && row[12] !== "";
+  const balanceAmount = hasStoredBalance
+    ? Number(row[12] ?? 0) || 0
+    : customerName
+      ? roundCurrency(Math.max(0, totalAmount - paidAmount))
+      : 0;
+
   return {
     sale_id: row[0] ?? "",
     date: normalizeSheetDate(row[1] ?? ""),
     product_name: row[2] ?? "",
     sale_rate: Number(row[3] ?? 0) || 0,
     pcs: Number(row[4] ?? 0) || 0,
-    total_amount: Number(row[5] ?? 0) || 0,
+    total_amount: totalAmount,
     notes: row[6] ?? "",
     created_at: row[7] ?? "",
     updated_at: row[8] ?? "",
     is_deleted: parseBool(row[9]),
+    customer_name: customerName,
+    paid_amount: paidAmount,
+    balance_amount: balanceAmount,
+    shop: (row[13] ?? "").trim() || "Shop 1",
   };
 }
 
@@ -52,18 +66,28 @@ function saleToRow(s: Sale): (string | number | boolean)[] {
     s.created_at,
     s.updated_at,
     s.is_deleted,
+    s.customer_name,
+    s.paid_amount,
+    s.balance_amount,
+    s.shop,
   ];
 }
 
-export async function getAvailableBalancePcs(excludeSaleId?: string): Promise<{
+export async function getAvailableBalancePcs(
+  excludeSaleId?: string,
+  shop?: string
+): Promise<{
   totalPurchasedPcs: number;
   totalSoldPcs: number;
   balancePcs: number;
 }> {
   const [purchases, sales] = await Promise.all([listPurchases(), listSales()]);
-  const totalPurchasedPcs = purchases.reduce((sum, p) => sum + p.pcs, 0);
+  const targetShop = shop?.trim();
+  const totalPurchasedPcs = purchases
+    .filter((p) => !targetShop || p.shop === targetShop)
+    .reduce((sum, p) => sum + p.pcs, 0);
   const totalSoldPcs = sales
-    .filter((s) => !excludeSaleId || s.sale_id !== excludeSaleId)
+    .filter((s) => (!excludeSaleId || s.sale_id !== excludeSaleId) && (!targetShop || s.shop === targetShop))
     .reduce((sum, s) => sum + s.pcs, 0);
   return {
     totalPurchasedPcs,
@@ -110,16 +134,22 @@ export async function createSale(input: SaleInput): Promise<Sale> {
   return withWriteLock(async () => {
     const rate = roundCurrency(input.sale_rate);
     const pcs = Math.round(input.pcs);
+    const targetShop = (input.shop ?? "").trim() || "Shop 1";
 
-    const { balancePcs } = await getAvailableBalancePcs();
+    const { balancePcs } = await getAvailableBalancePcs(undefined, targetShop);
     if (pcs > balancePcs) {
       throw new BalanceExceededError(
-        `Sale quantity (${pcs} PCS) cannot exceed available balance (${Math.max(0, balancePcs)} PCS).`
+        `Sale quantity (${pcs} PCS) cannot exceed ${targetShop} balance (${Math.max(0, balancePcs)} PCS).`
       );
     }
 
     const now = getNowISO();
     const total = roundCurrency(rate * pcs);
+    const customerName = (input.customer_name ?? "").trim();
+    const paidAmount = roundCurrency(input.paid_amount ?? 0);
+    const balanceAmount = customerName
+      ? roundCurrency(Math.max(0, total - paidAmount))
+      : 0;
 
     const record: Sale = {
       sale_id: crypto.randomUUID(),
@@ -129,6 +159,10 @@ export async function createSale(input: SaleInput): Promise<Sale> {
       pcs,
       total_amount: total,
       notes: (input.notes ?? "").trim(),
+      customer_name: customerName,
+      paid_amount: paidAmount,
+      balance_amount: balanceAmount,
+      shop: targetShop,
       created_at: now,
       updated_at: now,
       is_deleted: false,
@@ -160,13 +194,28 @@ export async function updateSale(
 
     const rate = roundCurrency(input.sale_rate);
     const pcs = Math.round(input.pcs);
+    const targetShop =
+      input.shop !== undefined ? input.shop.trim() || "Shop 1" : existing.shop;
 
-    const { balancePcs } = await getAvailableBalancePcs(saleId);
+    const { balancePcs } = await getAvailableBalancePcs(saleId, targetShop);
     if (pcs > balancePcs) {
       throw new BalanceExceededError(
-        `Sale quantity (${pcs} PCS) cannot exceed available balance (${Math.max(0, balancePcs)} PCS).`
+        `Sale quantity (${pcs} PCS) cannot exceed ${targetShop} balance (${Math.max(0, balancePcs)} PCS).`
       );
     }
+
+    const totalAmount = roundCurrency(rate * pcs);
+    const customerName =
+      input.customer_name !== undefined
+        ? input.customer_name.trim()
+        : existing.customer_name;
+    const paidAmount =
+      input.paid_amount !== undefined
+        ? roundCurrency(input.paid_amount)
+        : existing.paid_amount;
+    const balanceAmount = customerName
+      ? roundCurrency(Math.max(0, totalAmount - paidAmount))
+      : 0;
 
     const updated: Sale = {
       ...existing,
@@ -174,8 +223,12 @@ export async function updateSale(
       product_name: normalizeProductName(input.product_name),
       sale_rate: rate,
       pcs,
-      total_amount: roundCurrency(rate * pcs),
+      total_amount: totalAmount,
       notes: (input.notes ?? "").trim(),
+      customer_name: customerName,
+      paid_amount: paidAmount,
+      balance_amount: balanceAmount,
+      shop: targetShop,
       updated_at: getNowISO(),
     };
 

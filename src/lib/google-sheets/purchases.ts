@@ -18,17 +18,31 @@ function parseBool(val: string | undefined): boolean {
 }
 
 function rowToPurchase(row: string[]): Purchase {
+  const totalAmount = Number(row[5] ?? 0) || 0;
+  const buyerName = row[10] ?? "";
+  const paidAmount = Number(row[11] ?? 0) || 0;
+  const hasStoredBalance = row[12] !== undefined && row[12] !== "";
+  const balanceAmount = hasStoredBalance
+    ? Number(row[12] ?? 0) || 0
+    : buyerName
+      ? roundCurrency(Math.max(0, totalAmount - paidAmount))
+      : 0;
+
   return {
     purchase_id: row[0] ?? "",
     date: normalizeSheetDate(row[1] ?? ""),
     product_name: row[2] ?? "",
     purchase_rate: Number(row[3] ?? 0) || 0,
     pcs: Number(row[4] ?? 0) || 0,
-    total_amount: Number(row[5] ?? 0) || 0,
+    total_amount: totalAmount,
     notes: row[6] ?? "",
     created_at: row[7] ?? "",
     updated_at: row[8] ?? "",
     is_deleted: parseBool(row[9]),
+    buyer_name: buyerName,
+    paid_amount: paidAmount,
+    balance_amount: balanceAmount,
+    shop: (row[13] ?? "").trim() || "Shop 1",
   };
 }
 
@@ -44,6 +58,10 @@ function purchaseToRow(p: Purchase): (string | number | boolean)[] {
     p.created_at,
     p.updated_at,
     p.is_deleted,
+    p.buyer_name,
+    p.paid_amount,
+    p.balance_amount,
+    p.shop,
   ];
 }
 
@@ -88,6 +106,11 @@ export async function createPurchase(input: PurchaseInput): Promise<Purchase> {
     const rate = roundCurrency(input.purchase_rate);
     const pcs = Math.round(input.pcs);
     const total = roundCurrency(rate * pcs);
+    const buyerName = (input.buyer_name ?? "").trim();
+    const paidAmount = roundCurrency(input.paid_amount ?? 0);
+    const balanceAmount = buyerName
+      ? roundCurrency(Math.max(0, total - paidAmount))
+      : 0;
 
     const record: Purchase = {
       purchase_id: crypto.randomUUID(),
@@ -97,6 +120,10 @@ export async function createPurchase(input: PurchaseInput): Promise<Purchase> {
       pcs,
       total_amount: total,
       notes: (input.notes ?? "").trim(),
+      buyer_name: buyerName,
+      paid_amount: paidAmount,
+      balance_amount: balanceAmount,
+      shop: (input.shop ?? "").trim() || "Shop 1",
       created_at: now,
       updated_at: now,
       is_deleted: false,
@@ -128,14 +155,31 @@ export async function updatePurchase(
 
     const rate = roundCurrency(input.purchase_rate);
     const pcs = Math.round(input.pcs);
+    const totalAmount = roundCurrency(rate * pcs);
+    const buyerName =
+      input.buyer_name !== undefined
+        ? input.buyer_name.trim()
+        : existing.buyer_name;
+    const paidAmount =
+      input.paid_amount !== undefined
+        ? roundCurrency(input.paid_amount)
+        : existing.paid_amount;
+    const balanceAmount = buyerName
+      ? roundCurrency(Math.max(0, totalAmount - paidAmount))
+      : 0;
+
     const updated: Purchase = {
       ...existing,
       date: input.date,
       product_name: normalizeProductName(input.product_name),
       purchase_rate: rate,
       pcs,
-      total_amount: roundCurrency(rate * pcs),
+      total_amount: totalAmount,
       notes: (input.notes ?? "").trim(),
+      buyer_name: buyerName,
+      paid_amount: paidAmount,
+      balance_amount: balanceAmount,
+      shop: input.shop !== undefined ? input.shop.trim() || "Shop 1" : existing.shop,
       updated_at: getNowISO(),
     };
 

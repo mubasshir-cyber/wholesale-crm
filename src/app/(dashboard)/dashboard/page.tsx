@@ -11,6 +11,7 @@ import {
   PackagePlus,
   Boxes,
   Wallet,
+  PiggyBank,
   ArrowRight,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -28,64 +29,117 @@ import {
 import {
   formatDisplayDate,
   getDateRangeForPreset,
+  isDateInRange,
   type DatePreset,
 } from "@/lib/date-utils";
-import { formatINR, formatNumber } from "@/lib/utils";
+import { formatINR, formatNumber, roundCurrency } from "@/lib/utils";
 import { getClientCache, setClientCache } from "@/lib/client-cache";
-import type { DashboardData } from "@/types/dashboard";
+import { useAppSettings } from "@/components/layout/SettingsContext";
+import { buildDashboardData } from "@/lib/calculations/analytics";
+import type { Purchase } from "@/types/purchase";
+import type { Sale } from "@/types/sale";
+import type { Expense } from "@/types/expense";
+import type { Saving } from "@/types/saving";
 
 export default function DashboardPage() {
+  const { activeShop } = useAppSettings();
   const [preset, setPreset] = React.useState<DatePreset>("this_month");
   const [startDate, setStartDate] = React.useState("");
   const [endDate, setEndDate] = React.useState("");
 
-  const [data, setData] = React.useState<DashboardData | null>(null);
+  const [purchases, setPurchases] = React.useState<Purchase[]>([]);
+  const [sales, setSales] = React.useState<Sale[]>([]);
+  const [expenses, setExpenses] = React.useState<Expense[]>([]);
+  const [savings, setSavings] = React.useState<Saving[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
 
-  const fetchDashboard = React.useCallback(async (s?: string, e?: string) => {
-    const start = s ?? startDate;
-    const end = e ?? endDate;
-    if (!start || !end) return;
+  const fetchRawData = React.useCallback(async () => {
+    const cachedP = getClientCache<Purchase[]>("/api/purchases");
+    const cachedS = getClientCache<Sale[]>("/api/sales");
+    const cachedE = getClientCache<Expense[]>("/api/expenses");
+    const cachedSav = getClientCache<Saving[]>("/api/savings");
+    const hasAllCached = Boolean(cachedP && cachedS && cachedE && cachedSav);
 
-    const url = `/api/dashboard?${new URLSearchParams({ startDate: start, endDate: end }).toString()}`;
-    const cached = getClientCache<DashboardData>(url);
-    if (cached) {
-      setData(cached);
+    if (hasAllCached) {
+      setPurchases(cachedP!);
+      setSales(cachedS!);
+      setExpenses(cachedE!);
+      setSavings(cachedSav!);
       setLoading(false);
     }
 
     setError(null);
     try {
-      const res = await fetch(url);
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        throw new Error(json.error || "Failed to load dashboard");
+      const [pRes, sRes, eRes, savRes] = await Promise.all([
+        fetch("/api/purchases"),
+        fetch("/api/sales"),
+        fetch("/api/expenses"),
+        fetch("/api/savings"),
+      ]);
+      const [pJson, sJson, eJson, savJson] = await Promise.all([
+        pRes.json(),
+        sRes.json(),
+        eRes.json(),
+        savRes.json(),
+      ]);
+
+      if (!pRes.ok || !pJson.success) {
+        throw new Error(pJson.error || "Failed to load purchases");
       }
-      setData(json.data);
-      setClientCache(url, json.data);
+      if (!sRes.ok || !sJson.success) {
+        throw new Error(sJson.error || "Failed to load sales");
+      }
+      if (!eRes.ok || !eJson.success) {
+        throw new Error(eJson.error || "Failed to load expenses");
+      }
+
+      const nextP = pJson.data ?? [];
+      const nextS = sJson.data ?? [];
+      const nextE = eJson.data ?? [];
+      const nextSav = savRes.ok && savJson.success ? savJson.data ?? [] : [];
+      setPurchases(nextP);
+      setSales(nextS);
+      setExpenses(nextE);
+      setSavings(nextSav);
+      setClientCache("/api/purchases", nextP);
+      setClientCache("/api/sales", nextS);
+      setClientCache("/api/expenses", nextE);
+      setClientCache("/api/savings", nextSav);
     } catch (err) {
-      if (!cached) {
+      if (!hasAllCached) {
         setError(err instanceof Error ? err.message : "Failed to load dashboard");
       }
     } finally {
       setLoading(false);
     }
-  }, [startDate, endDate]);
+  }, []);
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
-      if (!startDate || !endDate) {
-        const initial = getDateRangeForPreset("this_month");
-        setStartDate(initial.startDate);
-        setEndDate(initial.endDate);
-        void fetchDashboard(initial.startDate, initial.endDate);
-      } else {
-        void fetchDashboard();
-      }
+      const initial = getDateRangeForPreset("this_month");
+      setStartDate((prev) => prev || initial.startDate);
+      setEndDate((prev) => prev || initial.endDate);
+      void fetchRawData();
     }, 0);
     return () => clearTimeout(timer);
-  }, [fetchDashboard, startDate, endDate]);
+  }, [fetchRawData]);
+
+  const matchesShop = React.useCallback(
+    (shop?: string) => activeShop === "all" || (shop || "Shop 1") === activeShop,
+    [activeShop]
+  );
+
+  const data = React.useMemo(() => {
+    if (!startDate || !endDate) return null;
+    return buildDashboardData({
+      allPurchases: purchases.filter((p) => matchesShop(p.shop)),
+      allSales: sales.filter((s) => matchesShop(s.shop)),
+      allExpenses: expenses.filter((e) => matchesShop(e.shop)),
+      startDate,
+      endDate,
+    });
+  }, [purchases, sales, expenses, startDate, endDate, matchesShop]);
 
   function handlePresetChange(next: DatePreset) {
     setPreset(next);
@@ -102,6 +156,19 @@ export default function DashboardPage() {
     setEndDate(e);
   }
 
+  const netSavings = React.useMemo(() => {
+    if (!startDate || !endDate) return 0;
+    return savings
+      .filter((s) => matchesShop(s.shop) && isDateInRange(s.date, startDate, endDate))
+      .reduce(
+        (sum, s) =>
+          s.entry_type === "deposit"
+            ? roundCurrency(sum + s.amount)
+            : roundCurrency(sum - s.amount),
+        0
+      );
+  }, [savings, startDate, endDate, matchesShop]);
+
   const summary = data?.summary;
 
   return (
@@ -110,7 +177,7 @@ export default function DashboardPage() {
       <div className="flex flex-col gap-3">
         <div>
           <h2 className="text-lg font-semibold text-[#0F172A]">
-            Business Overview
+            Business Overview{activeShop !== "all" ? ` — ${activeShop}` : " (All Shops)"}
           </h2>
           <p className="text-xs text-[#64748B]">
             Real-time wholesale performance metrics calculated from Google Sheets.
@@ -132,7 +199,7 @@ export default function DashboardPage() {
           <LoadingState rows={4} />
         </div>
       ) : error ? (
-        <ErrorState message={error} onRetry={() => void fetchDashboard()} />
+        <ErrorState message={error} onRetry={() => void fetchRawData()} />
       ) : !data || !summary ? (
         <EmptyState />
       ) : (
@@ -297,6 +364,23 @@ export default function DashboardPage() {
                 </Badge>
                 <span className="truncate">Sales − (Buy + Exp)</span>
               </div>
+            </Card>
+
+            <Card className="col-span-2 p-4 sm:col-span-1 sm:p-5">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-medium text-[#64748B]">
+                  Bank Saving
+                </p>
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#EFF6FF] text-[#2563EB]">
+                  <PiggyBank className="h-4 w-4" />
+                </div>
+              </div>
+              <p className="mt-2 text-lg sm:text-2xl font-bold text-[#2563EB] tabular-nums whitespace-nowrap">
+                {formatINR(netSavings)}
+              </p>
+              <p className="mt-1 text-xs text-[#64748B] truncate">
+                Profit / Loss After Saving: {formatINR(roundCurrency(summary.cashStyleSurplus - netSavings))}
+              </p>
             </Card>
           </div>
 

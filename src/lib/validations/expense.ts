@@ -41,6 +41,7 @@ export const expenseSchema = z.object({
     .max(500, "Notes must be 500 characters or fewer")
     .optional()
     .default(""),
+  shop: z.string().trim().max(60).optional().default("Shop 1"),
 });
 
 export type ExpenseSchemaInput = z.infer<typeof expenseSchema>;

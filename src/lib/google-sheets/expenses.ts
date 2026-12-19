@@ -29,6 +29,7 @@ function rowToExpense(row: string[]): Expense {
     created_at: row[7] ?? "",
     updated_at: row[8] ?? "",
     is_deleted: parseBool(row[9]),
+    shop: (row[10] ?? "").trim() || "Shop 1",
   };
 }
 
@@ -44,6 +45,7 @@ function expenseToRow(e: Expense): (string | number | boolean)[] {
     e.created_at,
     e.updated_at,
     e.is_deleted,
+    e.shop,
   ];
 }
 
@@ -92,6 +94,7 @@ export async function createExpense(input: ExpenseInput): Promise<Expense> {
       amount: roundCurrency(input.amount),
       payment_method: (input.payment_method ?? "").trim(),
       notes: (input.notes ?? "").trim(),
+      shop: (input.shop ?? "").trim() || "Shop 1",
       created_at: now,
       updated_at: now,
       is_deleted: false,
@@ -129,6 +132,7 @@ export async function updateExpense(
       amount: roundCurrency(input.amount),
       payment_method: (input.payment_method ?? "").trim(),
       notes: (input.notes ?? "").trim(),
+      shop: input.shop !== undefined ? input.shop.trim() || "Shop 1" : existing.shop,
       updated_at: getNowISO(),
     };
 

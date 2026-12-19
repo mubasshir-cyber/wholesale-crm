@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { CurrencyInput } from "@/components/ui/currency-input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -79,11 +80,16 @@ interface ExpenseFormValues {
 const PAGE_SIZE = 10;
 
 export default function ExpensesPage() {
-  const { settings } = useAppSettings();
+  const { settings, activeSettings, activeShop } = useAppSettings();
   const [expenses, setExpenses] = React.useState<Expense[]>([]);
-  const [categories, setCategories] = React.useState<string[]>([
-    ...DEFAULT_EXPENSE_CATEGORIES,
-  ]);
+  const [itemShop, setItemShop] = React.useState("Shop 1");
+  const categories = activeSettings.expense_categories;
+  const modalCategories = React.useMemo(() => {
+    const shopCats = settings.shop_profiles?.[itemShop]?.expense_categories;
+    return shopCats && shopCats.length > 0
+      ? shopCats
+      : settings.expense_categories;
+  }, [settings, itemShop]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -98,9 +104,7 @@ export default function ExpensesPage() {
   // Dialogs
   const [formOpen, setFormOpen] = React.useState(false);
   const [editingItem, setEditingItem] = React.useState<Expense | null>(null);
-  const [saving, setSaving] = React.useState(false);
   const [deleteTarget, setDeleteTarget] = React.useState<Expense | null>(null);
-  const [deleting, setDeleting] = React.useState(false);
 
   const form = useForm<ExpenseFormValues>({
     defaultValues: {
@@ -134,17 +138,6 @@ export default function ExpensesPage() {
       const nextExpenses = expJson.data ?? [];
       setExpenses(nextExpenses);
       setClientCache("/api/expenses", nextExpenses);
-
-      if (setRes.ok) {
-        const setJson = await setRes.json();
-        if (
-          setJson.success &&
-          Array.isArray(setJson.data?.expense_categories) &&
-          setJson.data.expense_categories.length > 0
-        ) {
-          setCategories(setJson.data.expense_categories);
-        }
-      }
     } catch (err) {
       if (!cached) {
         setError(err instanceof Error ? err.message : "Failed to load data");
@@ -164,6 +157,9 @@ export default function ExpensesPage() {
   const filteredExpenses = React.useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = expenses.filter((item) => {
+      if (activeShop !== "all" && (item.shop || "Shop 1") !== activeShop) {
+        return false;
+      }
       if (
         q &&
         !item.description.toLowerCase().includes(q) &&
@@ -185,7 +181,7 @@ export default function ExpensesPage() {
         ? b.date.localeCompare(a.date)
         : a.date.localeCompare(b.date)
     );
-  }, [expenses, search, categoryFilter, startDate, endDate, sortDir]);
+  }, [expenses, activeShop, search, categoryFilter, startDate, endDate, sortDir]);
 
   const totalPages = Math.max(1, Math.ceil(filteredExpenses.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -205,6 +201,7 @@ export default function ExpensesPage() {
 
   function openAddDialog() {
     setEditingItem(null);
+    setItemShop(activeShop !== "all" ? activeShop : settings.shops[0] || "Shop 1");
     form.reset({
       date: getTodayIST(),
       category: categories[0] ?? DEFAULT_EXPENSE_CATEGORIES[0],
@@ -218,6 +215,7 @@ export default function ExpensesPage() {
 
   function openEditDialog(item: Expense) {
     setEditingItem(item);
+    setItemShop(item.shop || settings.shops[0] || "Shop 1");
     form.reset({
       date: item.date,
       category: item.category,
@@ -230,9 +228,11 @@ export default function ExpensesPage() {
   }
 
   async function onSubmit(values: ExpenseFormValues) {
+    const targetShop = itemShop || settings.shops[0] || "Shop 1";
     const safeValues = {
       ...values,
       amount: Number.isFinite(values.amount) ? values.amount : 0,
+      shop: targetShop,
     };
     const validation = expenseSchema.safeParse(safeValues);
     if (!validation.success) {
@@ -240,9 +240,35 @@ export default function ExpensesPage() {
       return;
     }
 
-    setSaving(true);
+    const id = editingItem?.expense_id ?? null;
+    const prevExpenses = expenses;
+    const tempId = id ?? `temp-${crypto.randomUUID()}`;
+    const nowIso = new Date().toISOString();
+
+    const optimisticExpense: Expense = {
+      expense_id: tempId,
+      date: validation.data.date,
+      category: validation.data.category,
+      description: validation.data.description,
+      amount: roundCurrency(validation.data.amount),
+      payment_method: validation.data.payment_method ?? "",
+      notes: validation.data.notes ?? "",
+      shop: targetShop,
+      created_at: editingItem?.created_at ?? nowIso,
+      updated_at: nowIso,
+      is_deleted: false,
+    };
+
+    const nextExpenses = id
+      ? expenses.map((e) => (e.expense_id === id ? optimisticExpense : e))
+      : [optimisticExpense, ...expenses];
+
+    setExpenses(nextExpenses);
+    setClientCache("/api/expenses", nextExpenses);
+    setFormOpen(false);
+    toast.success(id ? "Expense updated" : "Expense added");
+
     try {
-      const id = editingItem?.expense_id;
       const res = await fetch(id ? `/api/expenses/${id}` : "/api/expenses", {
         method: id ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
@@ -253,36 +279,43 @@ export default function ExpensesPage() {
         throw new Error(json.error || "Failed to save expense");
       }
 
-      toast.success(id ? "Expense updated" : "Expense added");
       invalidateClientCache();
-      setFormOpen(false);
-      await fetchData();
+      setExpenses((curr) =>
+        curr.map((e) => (e.expense_id === tempId ? json.data : e))
+      );
+      void fetchData();
     } catch (err) {
+      setExpenses(prevExpenses);
+      setClientCache("/api/expenses", prevExpenses);
       toast.error(err instanceof Error ? err.message : "Failed to save expense");
-    } finally {
-      setSaving(false);
     }
   }
 
   async function handleConfirmDelete() {
     if (!deleteTarget) return;
-    setDeleting(true);
+    const id = deleteTarget.expense_id;
+    const prevExpenses = expenses;
+    const nextExpenses = expenses.filter((e) => e.expense_id !== id);
+
+    setExpenses(nextExpenses);
+    setClientCache("/api/expenses", nextExpenses);
+    setDeleteTarget(null);
+    toast.success("Expense deleted");
+
     try {
-      const res = await fetch(`/api/expenses/${deleteTarget.expense_id}`, {
+      const res = await fetch(`/api/expenses/${id}`, {
         method: "DELETE",
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
         throw new Error(json.error || "Failed to delete expense");
       }
-      toast.success("Expense deleted");
       invalidateClientCache();
-      setDeleteTarget(null);
-      await fetchData();
+      void fetchData();
     } catch (err) {
+      setExpenses(prevExpenses);
+      setClientCache("/api/expenses", prevExpenses);
       toast.error(err instanceof Error ? err.message : "Failed to delete");
-    } finally {
-      setDeleting(false);
     }
   }
 
@@ -321,7 +354,7 @@ export default function ExpensesPage() {
               exportExpensesToExcel(
                 filteredExpenses,
                 "expenses-export.xlsx",
-                settings.business_name
+                activeSettings.business_name
               )
             }
           >
@@ -336,7 +369,7 @@ export default function ExpensesPage() {
               exportExpensesToPDF(
                 filteredExpenses,
                 "expenses-export.pdf",
-                settings.business_name
+                activeSettings.business_name
               )
             }
           >
@@ -467,6 +500,7 @@ export default function ExpensesPage() {
                   </button>
                 </TableHead>
                 <TableHead>Category</TableHead>
+                <TableHead>Shop</TableHead>
                 <TableHead>Description</TableHead>
                 <TableHead className="text-right">Amount</TableHead>
                 <TableHead>Payment Method</TableHead>
@@ -486,6 +520,9 @@ export default function ExpensesPage() {
                     ) : (
                       "—"
                     )}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    <Badge variant="secondary">{item.shop || "Shop 1"}</Badge>
                   </TableCell>
                   <TableCell className="font-medium text-[#0F172A]">
                     {item.description || "—"}
@@ -547,8 +584,24 @@ export default function ExpensesPage() {
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-3.5">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4">
+              <div className="space-y-1.5">
+                <Label>Shop</Label>
+                <Select value={itemShop} onValueChange={setItemShop}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {settings.shops.map((s) => (
+                      <SelectItem key={s} value={s}>
+                        {s}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
               <div className="space-y-1.5">
                 <Label htmlFor="exp-date">Expense Date</Label>
                 <Input
@@ -558,7 +611,7 @@ export default function ExpensesPage() {
                 />
               </div>
 
-              <div className="space-y-1.5">
+              <div className="col-span-2 space-y-1.5 sm:col-span-1">
                 <Label>Category</Label>
                 <Controller
                   control={form.control}
@@ -569,7 +622,7 @@ export default function ExpensesPage() {
                         <SelectValue placeholder="Select category" />
                       </SelectTrigger>
                       <SelectContent>
-                        {categories.map((cat) => (
+                        {modalCategories.map((cat) => (
                           <SelectItem key={cat} value={cat}>
                             {cat}
                           </SelectItem>
@@ -590,15 +643,20 @@ export default function ExpensesPage() {
               />
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
               <div className="space-y-1.5">
                 <Label htmlFor="exp-amount">Amount (₹)</Label>
-                <Input
-                  id="exp-amount"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  {...form.register("amount", { valueAsNumber: true })}
+                <Controller
+                  control={form.control}
+                  name="amount"
+                  render={({ field }) => (
+                    <CurrencyInput
+                      id="exp-amount"
+                      placeholder="0"
+                      value={Number.isFinite(field.value) ? field.value : ""}
+                      onValueChange={(num) => field.onChange(num)}
+                    />
+                  )}
                 />
               </div>
 
@@ -645,16 +703,11 @@ export default function ExpensesPage() {
                 type="button"
                 variant="outline"
                 onClick={() => setFormOpen(false)}
-                disabled={saving}
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={saving}>
-                {saving
-                  ? "Saving..."
-                  : editingItem
-                    ? "Update Expense"
-                    : "Save Expense"}
+              <Button type="submit">
+                {editingItem ? "Update Expense" : "Save Expense"}
               </Button>
             </DialogFooter>
           </form>
@@ -666,7 +719,6 @@ export default function ExpensesPage() {
         onOpenChange={(open) => !open && setDeleteTarget(null)}
         title="Delete Expense"
         description={`Are you sure you want to delete "${deleteTarget?.description}" (${formatINR(deleteTarget?.amount ?? 0)})?`}
-        loading={deleting}
         onConfirm={handleConfirmDelete}
       />
     </div>

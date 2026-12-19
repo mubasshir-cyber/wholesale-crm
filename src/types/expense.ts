@@ -6,6 +6,7 @@ export interface Expense {
   amount: number;
   payment_method: string;
   notes: string;
+  shop: string;
   created_at: string;
   updated_at: string;
   is_deleted: boolean;
@@ -18,4 +19,5 @@ export interface ExpenseInput {
   amount: number;
   payment_method?: string;
   notes?: string;
+  shop?: string;
 }

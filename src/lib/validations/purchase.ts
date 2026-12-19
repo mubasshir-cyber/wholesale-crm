@@ -45,6 +45,18 @@ export const purchaseSchema = z.object({
     .max(500, "Notes must be 500 characters or fewer")
     .optional()
     .default(""),
+  buyer_id: z.string().trim().optional().default(""),
+  buyer_name: z.string().trim().max(120).optional().default(""),
+  paid_amount: z.preprocess(
+    (val) => (val === "" || val === null || val === undefined || Number.isNaN(val) ? 0 : val),
+    z.coerce
+      .number({ error: "Paid amount must be a valid number" })
+      .finite("Paid amount must be finite")
+      .min(0, "Paid amount cannot be negative")
+      .max(100_000_000, "Paid amount is too large")
+  ),
+  payment_method: z.string().trim().max(50).optional().default("Cash"),
+  shop: z.string().trim().max(60).optional().default("Shop 1"),
 });
 
 export type PurchaseSchemaInput = z.infer<typeof purchaseSchema>;

@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 function ShellInner({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = React.useState(false);
   const [mobileOpen, setMobileOpen] = React.useState(false);
-  const { settings } = useAppSettings();
+  const { activeSettings } = useAppSettings();
 
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
@@ -22,8 +22,8 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         onToggleCollapse={() => setCollapsed((c) => !c)}
         mobileOpen={mobileOpen}
         onCloseMobile={() => setMobileOpen(false)}
-        businessName={settings.business_name}
-        logoUrl={settings.logo_url}
+        businessName={activeSettings.business_name}
+        logoUrl={activeSettings.logo_url}
       />
       <div
         className={cn(

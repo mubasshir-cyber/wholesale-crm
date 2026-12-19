@@ -30,16 +30,20 @@ import {
   formatDisplayDate,
   getDateRangeForPreset,
   getHeaderDateIST,
+  isDateInRange,
   type DatePreset,
 } from "@/lib/date-utils";
 import { useAppSettings } from "@/components/layout/SettingsContext";
 import { cn, formatINR, formatNumber } from "@/lib/utils";
 import { getClientCache, setClientCache } from "@/lib/client-cache";
+import { buildReportData } from "@/lib/calculations/analytics";
 import {
   exportFullReportToExcel,
   exportFullReportToPDF,
 } from "@/lib/exports/export-utils";
-import type { ReportData } from "@/types/dashboard";
+import type { Purchase } from "@/types/purchase";
+import type { Sale } from "@/types/sale";
+import type { Expense } from "@/types/expense";
 
 const REPORT_FILTERS: { id: DatePreset; label: string }[] = [
   { id: "today", label: "Daily" },
@@ -50,61 +54,99 @@ const REPORT_FILTERS: { id: DatePreset; label: string }[] = [
 ];
 
 export default function ReportsPage() {
-  const { settings } = useAppSettings();
+  const { activeSettings, activeShop } = useAppSettings();
   const [preset, setPreset] = React.useState<DatePreset>("this_month");
   const [startDate, setStartDate] = React.useState("");
   const [endDate, setEndDate] = React.useState("");
   const [generatedDate, setGeneratedDate] = React.useState("");
 
-  const [report, setReport] = React.useState<ReportData | null>(null);
+  const [allPurchases, setAllPurchases] = React.useState<Purchase[]>([]);
+  const [allSales, setAllSales] = React.useState<Sale[]>([]);
+  const [allExpenses, setAllExpenses] = React.useState<Expense[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
 
-  const fetchReport = React.useCallback(async (s?: string, e?: string) => {
-    const start = s ?? startDate;
-    const end = e ?? endDate;
-    if (!start || !end) return;
+  const fetchRawReportData = React.useCallback(async () => {
+    const cachedP = getClientCache<Purchase[]>("/api/purchases");
+    const cachedS = getClientCache<Sale[]>("/api/sales");
+    const cachedE = getClientCache<Expense[]>("/api/expenses");
+    const hasAllCached = Boolean(cachedP && cachedS && cachedE);
 
-    const url = `/api/reports?${new URLSearchParams({ startDate: start, endDate: end }).toString()}`;
-    const cached = getClientCache<ReportData>(url);
-    if (cached) {
-      setReport(cached);
+    if (hasAllCached) {
+      setAllPurchases(cachedP!);
+      setAllSales(cachedS!);
+      setAllExpenses(cachedE!);
       setLoading(false);
     }
 
     setError(null);
     try {
-      const res = await fetch(url);
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        throw new Error(json.error || "Failed to generate report");
+      const [pRes, sRes, eRes] = await Promise.all([
+        fetch("/api/purchases"),
+        fetch("/api/sales"),
+        fetch("/api/expenses"),
+      ]);
+      const [pJson, sJson, eJson] = await Promise.all([
+        pRes.json(),
+        sRes.json(),
+        eRes.json(),
+      ]);
+
+      if (!pRes.ok || !pJson.success) {
+        throw new Error(pJson.error || "Failed to load purchases");
       }
-      setReport(json.data);
-      setClientCache(url, json.data);
+      if (!sRes.ok || !sJson.success) {
+        throw new Error(sJson.error || "Failed to load sales");
+      }
+      if (!eRes.ok || !eJson.success) {
+        throw new Error(eJson.error || "Failed to load expenses");
+      }
+
+      const nextP = pJson.data ?? [];
+      const nextS = sJson.data ?? [];
+      const nextE = eJson.data ?? [];
+      setAllPurchases(nextP);
+      setAllSales(nextS);
+      setAllExpenses(nextE);
+      setClientCache("/api/purchases", nextP);
+      setClientCache("/api/sales", nextS);
+      setClientCache("/api/expenses", nextE);
     } catch (err) {
-      if (!cached) {
+      if (!hasAllCached) {
         setError(err instanceof Error ? err.message : "Failed to load report");
       }
     } finally {
       setLoading(false);
     }
-  }, [startDate, endDate]);
+  }, []);
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
-      if (!startDate || !endDate) {
-        const initial = getDateRangeForPreset("this_month");
-        setStartDate(initial.startDate);
-        setEndDate(initial.endDate);
-        setGeneratedDate(getHeaderDateIST());
-        void fetchReport(initial.startDate, initial.endDate);
-      } else {
-        setGeneratedDate(getHeaderDateIST());
-        void fetchReport();
-      }
+      const initial = getDateRangeForPreset("this_month");
+      setStartDate((prev) => prev || initial.startDate);
+      setEndDate((prev) => prev || initial.endDate);
+      setGeneratedDate(getHeaderDateIST());
+      void fetchRawReportData();
     }, 0);
     return () => clearTimeout(timer);
-  }, [fetchReport, startDate, endDate]);
+  }, [fetchRawReportData]);
+
+  const report = React.useMemo(() => {
+    if (!startDate || !endDate) return null;
+    const matchShop = (s?: string) =>
+      activeShop === "all" || (s || "Shop 1") === activeShop;
+    return buildReportData({
+      purchases: allPurchases.filter(
+        (p) => matchShop(p.shop) && isDateInRange(p.date, startDate, endDate)
+      ),
+      sales: allSales.filter(
+        (s) => matchShop(s.shop) && isDateInRange(s.date, startDate, endDate)
+      ),
+      expenses: allExpenses.filter(
+        (e) => matchShop(e.shop) && isDateInRange(e.date, startDate, endDate)
+      ),
+    });
+  }, [allPurchases, allSales, allExpenses, startDate, endDate, activeShop]);
 
   function handlePresetChange(next: DatePreset) {
     setPreset(next);
@@ -115,8 +157,9 @@ export default function ReportsPage() {
     }
   }
 
+  const shopSuffix = activeShop === "all" ? "All Shops" : activeShop;
   const periodLabel =
-    startDate === endDate ? startDate : `${startDate} to ${endDate}`;
+    `${startDate === endDate ? startDate : `${startDate} to ${endDate}`} (${shopSuffix})`;
 
   return (
     <div className="space-y-6">
@@ -125,13 +168,13 @@ export default function ReportsPage() {
         <div className="flex items-center gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src={settings.logo_url || "/logo.svg"}
-            alt={settings.business_name}
+            src={activeSettings.logo_url || "/logo.svg"}
+            alt={activeSettings.business_name}
             className="h-10 w-10 rounded-lg object-cover"
           />
           <div>
             <p className="text-base font-bold text-[#0F172A]">
-              {settings.business_name}
+              {activeSettings.business_name}
             </p>
             <p className="text-xs text-[#64748B]">
               Business Report • Period: {periodLabel}
@@ -166,7 +209,7 @@ export default function ReportsPage() {
                 report,
                 periodLabel,
                 "wholesale-crm-report.xlsx",
-                settings.business_name
+                activeSettings.business_name
               )
             }
           >
@@ -183,7 +226,7 @@ export default function ReportsPage() {
                 report,
                 periodLabel,
                 "wholesale-crm-report.pdf",
-                settings.business_name
+                activeSettings.business_name
               )
             }
           >
@@ -251,7 +294,7 @@ export default function ReportsPage() {
       {loading ? (
         <LoadingState rows={6} />
       ) : error ? (
-        <ErrorState message={error} onRetry={() => void fetchReport()} />
+        <ErrorState message={error} onRetry={() => void fetchRawReportData()} />
       ) : !report ? (
         <EmptyState />
       ) : (
@@ -443,9 +486,12 @@ export default function ReportsPage() {
                       <TableRow>
                         <TableHead>Date</TableHead>
                         <TableHead>Product</TableHead>
+                        <TableHead>Buyer</TableHead>
                         <TableHead className="text-right">Purchase Rate</TableHead>
                         <TableHead className="text-right">PCS</TableHead>
                         <TableHead className="text-right">Total Amount</TableHead>
+                        <TableHead className="text-right">Paid</TableHead>
+                        <TableHead className="text-right">Balance</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -455,7 +501,10 @@ export default function ReportsPage() {
                             {formatDisplayDate(p.date)}
                           </TableCell>
                           <TableCell className="font-medium">
-                            {p.product_name}
+                            {p.product_name || "—"}
+                          </TableCell>
+                          <TableCell className="text-[#475569]">
+                            {p.buyer_name || "—"}
                           </TableCell>
                           <TableCell className="text-right tabular-nums">
                             {formatINR(p.purchase_rate)}
@@ -465,6 +514,12 @@ export default function ReportsPage() {
                           </TableCell>
                           <TableCell className="text-right font-semibold text-[#2563EB] tabular-nums">
                             {formatINR(p.total_amount)}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums text-[#475569]">
+                            {formatINR(p.paid_amount)}
+                          </TableCell>
+                          <TableCell className="text-right font-semibold tabular-nums text-[#EF4444]">
+                            {formatINR(p.balance_amount)}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -487,9 +542,12 @@ export default function ReportsPage() {
                       <TableRow>
                         <TableHead>Date</TableHead>
                         <TableHead>Product</TableHead>
+                        <TableHead>Customer</TableHead>
                         <TableHead className="text-right">Sale Rate</TableHead>
                         <TableHead className="text-right">PCS</TableHead>
                         <TableHead className="text-right">Total Amount</TableHead>
+                        <TableHead className="text-right">Paid</TableHead>
+                        <TableHead className="text-right">Balance</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -499,7 +557,10 @@ export default function ReportsPage() {
                             {formatDisplayDate(s.date)}
                           </TableCell>
                           <TableCell className="font-medium">
-                            {s.product_name}
+                            {s.product_name || "—"}
+                          </TableCell>
+                          <TableCell className="text-[#475569]">
+                            {s.customer_name || "—"}
                           </TableCell>
                           <TableCell className="text-right tabular-nums">
                             {formatINR(s.sale_rate)}
@@ -509,6 +570,12 @@ export default function ReportsPage() {
                           </TableCell>
                           <TableCell className="text-right font-semibold text-[#16A34A] tabular-nums">
                             {formatINR(s.total_amount)}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums text-[#475569]">
+                            {formatINR(s.paid_amount)}
+                          </TableCell>
+                          <TableCell className="text-right font-semibold tabular-nums text-[#EF4444]">
+                            {formatINR(s.balance_amount)}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -561,7 +628,7 @@ export default function ReportsPage() {
 
           {/* Print-Only Branded Footer */}
           <div className="print-only hidden items-center justify-between border-t border-[#E2E8F0] pt-3 text-[10px] text-[#64748B]">
-            <span>{settings.business_name} — Confidential Business Statement</span>
+            <span>{activeSettings.business_name} — Confidential Business Statement</span>
             <span>Generated via Wholesale CRM</span>
           </div>
         </>

@@ -30,6 +30,7 @@ import { DataPagination } from "@/components/tables/DataPagination";
 import { formatDisplayDate } from "@/lib/date-utils";
 import { formatINR, formatNumber } from "@/lib/utils";
 import { getClientCache, setClientCache } from "@/lib/client-cache";
+import { useAppSettings } from "@/components/layout/SettingsContext";
 import type { Purchase } from "@/types/purchase";
 import type { Sale } from "@/types/sale";
 
@@ -38,6 +39,7 @@ type PcsTxType = "purchase" | "sale";
 interface PcsTransaction {
   id: string;
   type: PcsTxType;
+  shop: string;
   date: string;
   createdAt: string;
   productName: string;
@@ -51,7 +53,10 @@ interface PcsTransaction {
 const PAGE_SIZE = 15;
 
 export default function PcsTransactionsPage() {
-  const [rows, setRows] = React.useState<PcsTransaction[]>([]);
+  const { activeShop } = useAppSettings();
+  const [rawRows, setRawRows] = React.useState<
+    Omit<PcsTransaction, "runningBalance">[]
+  >([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -63,9 +68,11 @@ export default function PcsTransactionsPage() {
   const [page, setPage] = React.useState(1);
 
   const fetchPcsData = React.useCallback(async () => {
-    const cached = getClientCache<PcsTransaction[]>("/api/pcs-tx");
+    const cached = getClientCache<Omit<PcsTransaction, "runningBalance">[]>(
+      "/api/pcs-tx-raw"
+    );
     if (cached) {
-      setRows(cached);
+      setRawRows(cached);
       setLoading(false);
     } else {
       setLoading(true);
@@ -89,6 +96,7 @@ export default function PcsTransactionsPage() {
         ...(pJson.data as Purchase[]).map((p) => ({
           id: `purchase-${p.purchase_id}`,
           type: "purchase" as const,
+          shop: p.shop || "Shop 1",
           date: p.date,
           createdAt: p.created_at,
           productName: p.product_name || "—",
@@ -100,6 +108,7 @@ export default function PcsTransactionsPage() {
         ...(sJson.data as Sale[]).map((s) => ({
           id: `sale-${s.sale_id}`,
           type: "sale" as const,
+          shop: s.shop || "Shop 1",
           date: s.date,
           createdAt: s.created_at,
           productName: s.product_name || "—",
@@ -110,20 +119,8 @@ export default function PcsTransactionsPage() {
         })),
       ];
 
-      // Compute chronological running balance
-      raw.sort((a, b) => {
-        if (a.date !== b.date) return a.date.localeCompare(b.date);
-        return a.createdAt.localeCompare(b.createdAt);
-      });
-
-      let balance = 0;
-      const withBalance: PcsTransaction[] = raw.map((item) => {
-        balance += item.pcsChange;
-        return { ...item, runningBalance: balance };
-      });
-
-      setRows(withBalance);
-      setClientCache("/api/pcs-tx", withBalance);
+      setRawRows(raw);
+      setClientCache("/api/pcs-tx-raw", raw);
     } catch (err) {
       if (!cached) {
         setError(
@@ -134,6 +131,20 @@ export default function PcsTransactionsPage() {
       setLoading(false);
     }
   }, []);
+
+  const rows = React.useMemo(() => {
+    const shopScoped = rawRows
+      .filter((r) => activeShop === "all" || r.shop === activeShop)
+      .sort((a, b) => {
+        if (a.date !== b.date) return a.date.localeCompare(b.date);
+        return a.createdAt.localeCompare(b.createdAt);
+      });
+    return shopScoped.reduce<PcsTransaction[]>((acc, item) => {
+      const prev = acc.length > 0 ? acc[acc.length - 1].runningBalance : 0;
+      acc.push({ ...item, runningBalance: prev + item.pcsChange });
+      return acc;
+    }, []);
+  }, [rawRows, activeShop]);
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
@@ -347,6 +358,7 @@ export default function PcsTransactionsPage() {
                   </button>
                 </TableHead>
                 <TableHead>Type</TableHead>
+                <TableHead>Shop</TableHead>
                 <TableHead>Product Name</TableHead>
                 <TableHead className="text-right">Rate</TableHead>
                 <TableHead className="text-right">PCS Change</TableHead>
@@ -365,6 +377,9 @@ export default function PcsTransactionsPage() {
                     <Badge variant={tx.type === "sale" ? "sales" : "default"}>
                       {tx.type === "purchase" ? "Purchase (+)" : "Sale (-)"}
                     </Badge>
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    <Badge variant="secondary">{tx.shop}</Badge>
                   </TableCell>
                   <TableCell className="font-medium text-[#0F172A]">
                     {tx.productName}
