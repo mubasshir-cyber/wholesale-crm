@@ -58,13 +58,13 @@ export function getNowISO(): string {
 }
 
 /**
- * Formats an ISO date (YYYY-MM-DD) for display in Indian format, e.g., "19 Dec 2026".
+ * Formats an ISO date (YYYY-MM-DD) for display with weekday, e.g., "Sat, 19 Dec 2026".
  */
 export function formatDisplayDate(isoDate: string): string {
   if (!isoDate) return "-";
   const parsed = parseISO(isoDate);
   if (!isValid(parsed)) return isoDate;
-  return format(parsed, "dd MMM yyyy");
+  return format(parsed, "EEE, dd MMM yyyy");
 }
 
 /**
