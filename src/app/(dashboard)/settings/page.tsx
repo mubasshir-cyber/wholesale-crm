@@ -124,7 +124,7 @@ export default function SettingsPage() {
         return;
       }
       setLogoUrl(dataUrl);
-      toast.success("Logo ready — click Save Settings to apply");
+      toast.success("Logo ready - click Save Settings to apply");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to load logo");
     }
@@ -221,7 +221,7 @@ export default function SettingsPage() {
         return;
       }
       updateShopProfile(shopName, { logo_url: dataUrl });
-      toast.success("Shop logo ready — click Save Settings to apply");
+      toast.success("Shop logo ready - click Save Settings to apply");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to load logo");
     }
@@ -370,7 +370,7 @@ export default function SettingsPage() {
                 <Card>
                   <CardHeader>
                     <CardTitle>
-                      {currentShopName || `Shop ${selectedTab + 1}`} — Profile &amp; Logo
+                      {currentShopName || `Shop ${selectedTab + 1}`} - Profile &amp; Logo
                     </CardTitle>
                     <CardDescription>
                       Shown in the sidebar, browser tab, and PDF/Excel exports when this shop is active.
@@ -465,7 +465,7 @@ export default function SettingsPage() {
                   <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <CardTitle>
-                        {currentShopName} — Expense Categories
+                        {currentShopName} - Expense Categories
                       </CardTitle>
                       <CardDescription>
                         Custom expense categories for this shop.
@@ -536,217 +536,217 @@ export default function SettingsPage() {
           })()
         ) : (
           <>
-        <Card>
-          <CardHeader>
-            <CardTitle>Business Profile &amp; Logo</CardTitle>
-            <CardDescription>
-              Stored in the Settings tab of your Google Spreadsheet and reflected across the app.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-              <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#E2E8F0] bg-[#0F172A]">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={logoUrl || DEFAULT_SETTINGS.logo_url}
-                  alt={businessName || "Business Logo"}
-                  className="h-full w-full object-cover"
-                />
-              </div>
+            <Card>
+              <CardHeader>
+                <CardTitle>Business Profile &amp; Logo</CardTitle>
+                <CardDescription>
+                  Stored in the Settings tab of your Google Spreadsheet and reflected across the app.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+                  <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#E2E8F0] bg-[#0F172A]">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={logoUrl || DEFAULT_SETTINGS.logo_url}
+                      alt={businessName || "Business Logo"}
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
 
-              <div className="flex-1 space-y-2">
-                <Label htmlFor="logo-url">Brand Logo (Upload or URL)</Label>
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={handleLogoFileChange}
-                    className="hidden"
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    Upload Logo
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setLogoUrl(DEFAULT_SETTINGS.logo_url)}
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    Reset Default
-                  </Button>
+                  <div className="flex-1 space-y-2">
+                    <Label htmlFor="logo-url">Brand Logo (Upload or URL)</Label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={handleLogoFileChange}
+                        className="hidden"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        <Upload className="h-3.5 w-3.5" />
+                        Upload Logo
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setLogoUrl(DEFAULT_SETTINGS.logo_url)}
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Reset Default
+                      </Button>
+                    </div>
+                    <Input
+                      id="logo-url"
+                      value={logoUrl}
+                      onChange={(e) => setLogoUrl(e.target.value)}
+                      placeholder="/logo.svg or https://..."
+                      className="text-xs"
+                    />
+                  </div>
                 </div>
-                <Input
-                  id="logo-url"
-                  value={logoUrl}
-                  onChange={(e) => setLogoUrl(e.target.value)}
-                  placeholder="/logo.svg or https://..."
-                  className="text-xs"
-                />
-              </div>
-            </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="business-name">Business Name</Label>
-              <Input
-                id="business-name"
-                value={businessName}
-                onChange={(e) => setBusinessName(e.target.value)}
-                required
-              />
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div className="space-y-1">
-                <Label>Currency</Label>
-                <Input
-                  value={`${settings?.currency ?? "INR"} (${settings?.currency_symbol ?? "₹"})`}
-                  disabled
-                />
-              </div>
-              <div className="space-y-1">
-                <Label>Timezone</Label>
-                <Input value={settings?.timezone ?? "Asia/Kolkata"} disabled />
-              </div>
-              <div className="space-y-1">
-                <Label>Application Version</Label>
-                <Input
-                  value={settings?.application_version ?? "1.0.0"}
-                  disabled
-                />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Shops</CardTitle>
-            <CardDescription>
-              Manage your shops (e.g. Shop 1, Shop 2). Existing records default to the first shop.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex gap-2">
-              <Input
-                value={newShop}
-                onChange={(e) => setNewShop(e.target.value)}
-                placeholder="Add shop (e.g. Bandra Shop)"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    handleAddShop();
-                  }
-                }}
-              />
-              <Button type="button" variant="outline" onClick={handleAddShop}>
-                <Plus className="h-4 w-4" />
-                Add
-              </Button>
-            </div>
-
-            <div className="space-y-2.5">
-              {shops.map((shop, index) => (
-                <div key={index} className="flex items-center gap-2">
-                  <span className="w-16 shrink-0 text-xs font-medium text-[#64748B]">
-                    Shop {index + 1}
-                  </span>
+                <div className="space-y-1.5">
+                  <Label htmlFor="business-name">Business Name</Label>
                   <Input
-                    value={shop}
-                    onChange={(e) => handleUpdateShopName(index, e.target.value)}
-                    placeholder={`Shop ${index + 1} Name`}
+                    id="business-name"
+                    value={businessName}
+                    onChange={(e) => setBusinessName(e.target.value)}
                     required
                   />
-                  {shops.length > 1 && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => handleRemoveShop(index)}
-                      className="shrink-0 text-[#64748B] hover:bg-[#FEF2F2] hover:text-[#EF4444]"
-                      aria-label={`Remove ${shop}`}
-                    >
-                      <X className="h-4 w-4" />
-                    </Button>
-                  )}
                 </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
-            <div>
-              <CardTitle>Expense Categories</CardTitle>
-              <CardDescription>
-                Manage categories shown in the Expense Management dropdown.
-              </CardDescription>
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={handleResetCategories}
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Reset Defaults
-            </Button>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex gap-2">
-              <Input
-                value={newCategory}
-                onChange={(e) => setNewCategory(e.target.value)}
-                placeholder="Add new category (e.g. Insurance)"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    handleAddCategory();
-                  }
-                }}
-              />
-              <Button type="button" variant="outline" onClick={handleAddCategory}>
-                <Plus className="h-4 w-4" />
-                Add
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div className="space-y-1">
+                    <Label>Currency</Label>
+                    <Input
+                      value={`${settings?.currency ?? "INR"} (${settings?.currency_symbol ?? "₹"})`}
+                      disabled
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label>Timezone</Label>
+                    <Input value={settings?.timezone ?? "Asia/Kolkata"} disabled />
+                  </div>
+                  <div className="space-y-1">
+                    <Label>Application Version</Label>
+                    <Input
+                      value={settings?.application_version ?? "1.0.0"}
+                      disabled
+                    />
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Shops</CardTitle>
+                <CardDescription>
+                  Manage your shops (e.g. Shop 1, Shop 2). Existing records default to the first shop.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="flex gap-2">
+                  <Input
+                    value={newShop}
+                    onChange={(e) => setNewShop(e.target.value)}
+                    placeholder="Add shop (e.g. Bandra Shop)"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAddShop();
+                      }
+                    }}
+                  />
+                  <Button type="button" variant="outline" onClick={handleAddShop}>
+                    <Plus className="h-4 w-4" />
+                    Add
+                  </Button>
+                </div>
+
+                <div className="space-y-2.5">
+                  {shops.map((shop, index) => (
+                    <div key={index} className="flex items-center gap-2">
+                      <span className="w-16 shrink-0 text-xs font-medium text-[#64748B]">
+                        Shop {index + 1}
+                      </span>
+                      <Input
+                        value={shop}
+                        onChange={(e) => handleUpdateShopName(index, e.target.value)}
+                        placeholder={`Shop ${index + 1} Name`}
+                        required
+                      />
+                      {shops.length > 1 && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => handleRemoveShop(index)}
+                          className="shrink-0 text-[#64748B] hover:bg-[#FEF2F2] hover:text-[#EF4444]"
+                          aria-label={`Remove ${shop}`}
+                        >
+                          <X className="h-4 w-4" />
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between">
+                <div>
+                  <CardTitle>Expense Categories</CardTitle>
+                  <CardDescription>
+                    Manage categories shown in the Expense Management dropdown.
+                  </CardDescription>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleResetCategories}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Reset Defaults
+                </Button>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="flex gap-2">
+                  <Input
+                    value={newCategory}
+                    onChange={(e) => setNewCategory(e.target.value)}
+                    placeholder="Add new category (e.g. Insurance)"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAddCategory();
+                      }
+                    }}
+                  />
+                  <Button type="button" variant="outline" onClick={handleAddCategory}>
+                    <Plus className="h-4 w-4" />
+                    Add
+                  </Button>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {categories.map((cat) => (
+                    <Badge
+                      key={cat}
+                      variant="secondary"
+                      className="gap-1.5 px-3 py-1 text-xs"
+                    >
+                      <span>{cat}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveCategory(cat)}
+                        className="rounded-full p-0.5 text-[#64748B] hover:bg-[#E2E8F0] hover:text-[#EF4444] cursor-pointer"
+                        aria-label={`Remove ${cat}`}
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </Badge>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+
+            <div className="flex justify-end">
+              <Button type="submit" disabled={saving}>
+                <Save className="h-4 w-4" />
+                {saving ? "Saving..." : "Save Settings"}
               </Button>
             </div>
-
-            <div className="flex flex-wrap gap-2">
-              {categories.map((cat) => (
-                <Badge
-                  key={cat}
-                  variant="secondary"
-                  className="gap-1.5 px-3 py-1 text-xs"
-                >
-                  <span>{cat}</span>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveCategory(cat)}
-                    className="rounded-full p-0.5 text-[#64748B] hover:bg-[#E2E8F0] hover:text-[#EF4444] cursor-pointer"
-                    aria-label={`Remove ${cat}`}
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                </Badge>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-
-        <div className="flex justify-end">
-          <Button type="submit" disabled={saving}>
-            <Save className="h-4 w-4" />
-            {saving ? "Saving..." : "Save Settings"}
-          </Button>
-        </div>
           </>
         )}
 

@@ -279,10 +279,13 @@ export default function ExpensesPage() {
         throw new Error(json.error || "Failed to save expense");
       }
 
-      invalidateClientCache();
-      setExpenses((curr) =>
-        curr.map((e) => (e.expense_id === tempId ? json.data : e))
-      );
+      setExpenses((curr) => {
+        const updated = curr.map((e) =>
+          e.expense_id === tempId ? json.data : e
+        );
+        setClientCache("/api/expenses", updated);
+        return updated;
+      });
       void fetchData();
     } catch (err) {
       setExpenses(prevExpenses);
@@ -310,7 +313,6 @@ export default function ExpensesPage() {
       if (!res.ok || !json.success) {
         throw new Error(json.error || "Failed to delete expense");
       }
-      invalidateClientCache();
       void fetchData();
     } catch (err) {
       setExpenses(prevExpenses);
@@ -518,23 +520,23 @@ export default function ExpensesPage() {
                     {item.category ? (
                       <Badge variant="expense">{item.category}</Badge>
                     ) : (
-                      "—"
+                      "-"
                     )}
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
                     <Badge variant="secondary">{item.shop || "Shop 1"}</Badge>
                   </TableCell>
                   <TableCell className="font-medium text-[#0F172A]">
-                    {item.description || "—"}
+                    {item.description || "-"}
                   </TableCell>
                   <TableCell className="text-right font-semibold text-[#F59E0B] tabular-nums">
                     {formatINR(item.amount)}
                   </TableCell>
                   <TableCell className="text-[#475569]">
-                    {item.payment_method || "—"}
+                    {item.payment_method || "-"}
                   </TableCell>
                   <TableCell className="max-w-[180px] truncate text-[#64748B]">
-                    {item.notes || "—"}
+                    {item.notes || "-"}
                   </TableCell>
                   <TableCell className="text-right whitespace-nowrap">
                     <div className="inline-flex items-center gap-1">

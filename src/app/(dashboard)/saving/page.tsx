@@ -254,10 +254,13 @@ export default function SavingPage() {
         throw new Error(json.error || "Failed to save");
       }
 
-      invalidateClientCache();
-      setSavings((curr) =>
-        curr.map((s) => (s.saving_id === tempId ? json.data : s))
-      );
+      setSavings((curr) => {
+        const updated = curr.map((s) =>
+          s.saving_id === tempId ? json.data : s
+        );
+        setClientCache("/api/savings", updated);
+        return updated;
+      });
       void fetchData();
     } catch (err) {
       setSavings(prevSavings);
@@ -283,7 +286,6 @@ export default function SavingPage() {
       if (!res.ok || !json.success) {
         throw new Error(json.error || "Failed to delete");
       }
-      invalidateClientCache();
       void fetchData();
     } catch (err) {
       setSavings(prevSavings);
@@ -514,16 +516,15 @@ export default function SavingPage() {
                     {item.account_name || "Bank Saving"}
                   </TableCell>
                   <TableCell
-                    className={`text-right font-semibold tabular-nums ${
-                      item.entry_type === "deposit"
+                    className={`text-right font-semibold tabular-nums ${item.entry_type === "deposit"
                         ? "text-[#16A34A]"
                         : "text-[#EF4444]"
-                    }`}
+                      }`}
                   >
                     {formatINR(item.amount)}
                   </TableCell>
                   <TableCell className="max-w-[200px] truncate text-[#64748B]">
-                    {item.notes || "—"}
+                    {item.notes || "-"}
                   </TableCell>
                   <TableCell className="text-right whitespace-nowrap">
                     <div className="inline-flex items-center gap-1">

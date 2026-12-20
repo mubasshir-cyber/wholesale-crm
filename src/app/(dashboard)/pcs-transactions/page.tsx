@@ -99,7 +99,7 @@ export default function PcsTransactionsPage() {
           shop: p.shop || "Shop 1",
           date: p.date,
           createdAt: p.created_at,
-          productName: p.product_name || "—",
+          productName: p.product_name || "-",
           rate: p.purchase_rate,
           pcsChange: p.pcs,
           amount: p.total_amount,
@@ -111,7 +111,7 @@ export default function PcsTransactionsPage() {
           shop: s.shop || "Shop 1",
           date: s.date,
           createdAt: s.created_at,
-          productName: s.product_name || "—",
+          productName: s.product_name || "-",
           rate: s.sale_rate,
           pcsChange: -s.pcs,
           amount: s.total_amount,
@@ -247,9 +247,8 @@ export default function PcsTransactionsPage() {
             Current Balance PCS
           </p>
           <p
-            className={`mt-1 text-xl font-bold tabular-nums ${
-              summary.balance >= 0 ? "text-[#0F172A]" : "text-[#EF4444]"
-            }`}
+            className={`mt-1 text-xl font-bold tabular-nums ${summary.balance >= 0 ? "text-[#0F172A]" : "text-[#EF4444]"
+              }`}
           >
             {formatNumber(summary.balance)} PCS
           </p>
@@ -388,9 +387,8 @@ export default function PcsTransactionsPage() {
                     {formatINR(tx.rate)}
                   </TableCell>
                   <TableCell
-                    className={`text-right font-semibold tabular-nums ${
-                      tx.pcsChange >= 0 ? "text-[#2563EB]" : "text-[#16A34A]"
-                    }`}
+                    className={`text-right font-semibold tabular-nums ${tx.pcsChange >= 0 ? "text-[#2563EB]" : "text-[#16A34A]"
+                      }`}
                   >
                     {tx.pcsChange >= 0
                       ? `+${formatNumber(tx.pcsChange)}`
@@ -404,7 +402,7 @@ export default function PcsTransactionsPage() {
                     {formatINR(tx.amount)}
                   </TableCell>
                   <TableCell className="max-w-[180px] truncate text-[#64748B]">
-                    {tx.notes || "—"}
+                    {tx.notes || "-"}
                   </TableCell>
                 </TableRow>
               ))}

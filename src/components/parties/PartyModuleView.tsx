@@ -308,7 +308,7 @@ export function PartyModuleView({ partyType }: { partyType: PartyType }) {
         throw new Error(json.error || `Failed to save ${singular.toLowerCase()}`);
       }
       toast.success(id ? `${singular} updated` : `${singular} added`);
-      invalidateClientCache();
+      invalidateClientCache("/api/parties");
       setPartyModalOpen(false);
       await fetchParties();
     } catch (err) {
@@ -331,7 +331,7 @@ export function PartyModuleView({ partyType }: { partyType: PartyType }) {
         throw new Error(json.error || "Failed to delete");
       }
       toast.success(`${singular} deleted`);
-      invalidateClientCache();
+      invalidateClientCache("/api/parties");
       setDeletePartyTarget(null);
       await fetchParties();
     } catch (err) {
@@ -421,7 +421,7 @@ export function PartyModuleView({ partyType }: { partyType: PartyType }) {
             ? "Payment recorded"
             : "Bill added"
       );
-      invalidateClientCache();
+      invalidateClientCache("/api/parties");
       setEntryModalOpen(false);
       await fetchParties();
       if (ledgerParty && ledgerParty.party_id === entryParty.party_id) {
@@ -447,7 +447,7 @@ export function PartyModuleView({ partyType }: { partyType: PartyType }) {
         throw new Error(json.error || "Failed to delete entry");
       }
       toast.success("Ledger entry deleted");
-      invalidateClientCache();
+      invalidateClientCache("/api/parties");
       setDeleteEntryTarget(null);
       await fetchParties();
       await fetchPartyLedger(ledgerParty);
@@ -533,9 +533,8 @@ export function PartyModuleView({ partyType }: { partyType: PartyType }) {
         <Card className="p-4">
           <p className="text-xs font-medium text-[#64748B]">{balanceLabel}</p>
           <p
-            className={`mt-1 text-lg sm:text-xl font-bold tabular-nums ${
-              summary.balance > 0 ? "text-[#EF4444]" : "text-[#0F172A]"
-            }`}
+            className={`mt-1 text-lg sm:text-xl font-bold tabular-nums ${summary.balance > 0 ? "text-[#EF4444]" : "text-[#0F172A]"
+              }`}
           >
             {formatINR(summary.balance)}
           </p>
@@ -643,7 +642,7 @@ export function PartyModuleView({ partyType }: { partyType: PartyType }) {
                     <Badge variant="secondary">{p.shop || "Shop 1"}</Badge>
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-[#475569]">
-                    {p.phone || "—"}
+                    {p.phone || "-"}
                   </TableCell>
                   <TableCell className="text-right tabular-nums text-[#64748B]">
                     {formatINR(p.opening_balance)}
@@ -1010,7 +1009,7 @@ export function PartyModuleView({ partyType }: { partyType: PartyType }) {
       >
         <DialogContent className="max-w-3xl">
           <DialogHeader>
-            <DialogTitle>{ledgerParty?.name} — Payment Ledger</DialogTitle>
+            <DialogTitle>{ledgerParty?.name} - Payment Ledger</DialogTitle>
             <DialogDescription>
               Opening: {formatINR(ledgerParty?.opening_balance ?? 0)} · Billed:{" "}
               {formatINR(ledgerParty?.total_billed ?? 0)} · Paid:{" "}
@@ -1068,19 +1067,19 @@ export function PartyModuleView({ partyType }: { partyType: PartyType }) {
                         {formatDisplayDate(row.date)}
                       </TableCell>
                       <TableCell className="font-medium text-[#0F172A]">
-                        {row.description || "—"}
+                        {row.description || "-"}
                       </TableCell>
                       <TableCell className="text-right tabular-nums text-[#64748B]">
                         {formatINR(row.prevDue)}
                       </TableCell>
                       <TableCell className="text-right font-semibold tabular-nums text-[#2563EB]">
-                        {row.billAmt > 0 ? formatINR(row.billAmt) : "—"}
+                        {row.billAmt > 0 ? formatINR(row.billAmt) : "-"}
                       </TableCell>
                       <TableCell className="text-right font-semibold tabular-nums text-[#16A34A]">
-                        {row.paidAmt > 0 ? formatINR(row.paidAmt) : "—"}
+                        {row.paidAmt > 0 ? formatINR(row.paidAmt) : "-"}
                       </TableCell>
                       <TableCell className="text-[#64748B]">
-                        {row.paidAmt > 0 ? row.payment_method || "—" : "—"}
+                        {row.paidAmt > 0 ? row.payment_method || "-" : "-"}
                       </TableCell>
                       <TableCell className="text-right font-bold tabular-nums text-[#0F172A]">
                         {formatINR(row.runningBalance)}

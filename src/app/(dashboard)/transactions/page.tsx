@@ -269,9 +269,8 @@ export default function TransactionsPage() {
         <Card className="p-4">
           <p className="text-xs font-medium text-[#64748B]">Balance PCS</p>
           <p
-            className={`mt-1 text-xl font-bold tabular-nums ${
-              totals.balancePcs >= 0 ? "text-[#0F172A]" : "text-[#EF4444]"
-            }`}
+            className={`mt-1 text-xl font-bold tabular-nums ${totals.balancePcs >= 0 ? "text-[#0F172A]" : "text-[#EF4444]"
+              }`}
           >
             {formatNumber(totals.balancePcs)} PCS
           </p>
@@ -417,22 +416,21 @@ export default function TransactionsPage() {
                         {formatNumber(tx.pcs)} PCS
                       </Badge>
                     ) : (
-                      "—"
+                      "-"
                     )}
                   </TableCell>
                   <TableCell
-                    className={`text-right font-semibold tabular-nums ${
-                      tx.type === "sale"
+                    className={`text-right font-semibold tabular-nums ${tx.type === "sale"
                         ? "text-[#16A34A]"
                         : tx.type === "expense"
                           ? "text-[#F59E0B]"
                           : "text-[#2563EB]"
-                    }`}
+                      }`}
                   >
                     {formatINR(tx.amount)}
                   </TableCell>
                   <TableCell className="max-w-[200px] truncate text-[#64748B]">
-                    {tx.notes || "—"}
+                    {tx.notes || "-"}
                   </TableCell>
                 </TableRow>
               ))}

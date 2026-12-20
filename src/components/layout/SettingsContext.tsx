@@ -65,7 +65,7 @@ export function SettingsProvider({
           ...cachedSettings,
           shops:
             Array.isArray(cachedSettings.shops) &&
-            cachedSettings.shops.length > 0
+              cachedSettings.shops.length > 0
               ? cachedSettings.shops
               : DEFAULT_SETTINGS.shops,
         });
@@ -126,7 +126,7 @@ export function SettingsProvider({
 
   React.useEffect(() => {
     if (activeSettings.business_name) {
-      document.title = `${activeSettings.business_name} — Business Management`;
+      document.title = `${activeSettings.business_name} - Business Management`;
     }
     if (activeSettings.logo_url) {
       let link = document.querySelector<HTMLLinkElement>("link[rel='icon']");

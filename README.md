@@ -20,7 +20,7 @@ Designed for a single wholesale business administrator to manage daily purchases
   - Product Name autocomplete suggestions (whitespace-normalized, case-insensitive matching, free-text entry always allowed).
   - Search, product filter, date range filter, sorting, pagination, and Excel/PDF export.
 - **Expense Management**:
-  - Track daily expenses by category (Transport, Labour, Rent, Electricity, Packaging, Food, Miscellaneous — customizable in Settings).
+  - Track daily expenses by category (Transport, Labour, Rent, Electricity, Packaging, Food, Miscellaneous - customizable in Settings).
   - Filter by date range, category, and search query; export to Excel/PDF.
 - **Reports Module**:
   - Daily, Weekly, Monthly, Yearly, and Custom Date Range reports.
@@ -43,7 +43,7 @@ Designed for a single wholesale business administrator to manage daily purchases
 5. Share the spreadsheet as **Editor** with the Service Account's `client_email` (e.g., `wholesale-crm@your-project.iam.gserviceaccount.com`).
 6. Copy the Spreadsheet ID from the URL:
    `https://docs.google.com/spreadsheets/d/<SPREADSHEET_ID>/edit`
-7. Do **not** manually create the tabs—the application automatically creates `Purchases`, `Sales`, `Expenses`, `Settings`, and `Audit_Log` with their exact headers on first request.
+7. Do **not** manually create the tabs-the application automatically creates `Purchases`, `Sales`, `Expenses`, `Settings`, and `Audit_Log` with their exact headers on first request.
 
 ---
 

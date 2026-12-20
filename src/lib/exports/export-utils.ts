@@ -94,7 +94,7 @@ function styleExcelHeaderBlock(
   colCount: number
 ) {
   sheet.insertRow(1, [businessName || "Wholesale CRM"]);
-  sheet.insertRow(2, [`${title} — ${subtitle} (Generated: ${getHeaderDateIST()} IST)`]);
+  sheet.insertRow(2, [`${title} - ${subtitle} (Generated: ${getHeaderDateIST()} IST)`]);
   sheet.insertRow(3, []);
 
   sheet.mergeCells(1, 1, 1, colCount);

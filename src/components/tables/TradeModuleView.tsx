@@ -321,10 +321,10 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
       isPurchase
         ? 0
         : records
-            .filter(
-              (r) => activeShop === "all" || (r.shop || "Shop 1") === activeShop
-            )
-            .reduce((sum, r) => sum + (Number(r.pcs) || 0), 0),
+          .filter(
+            (r) => activeShop === "all" || (r.shop || "Shop 1") === activeShop
+          )
+          .reduce((sum, r) => sum + (Number(r.pcs) || 0), 0),
     [isPurchase, records, activeShop]
   );
 
@@ -369,14 +369,24 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
 
   function openEditDialog(item: Purchase | Sale) {
     setEditingItem(item);
-    setSelectedParty(null);
     const existingPartyName = isPurchase
       ? (item as Purchase).buyer_name || ""
       : (item as Sale).customer_name || "";
+    const targetShop = item.shop || "Shop 1";
+    const matched = existingPartyName
+      ? parties.find(
+        (p) =>
+          p.name.trim().toLowerCase() ===
+          existingPartyName.trim().toLowerCase() &&
+          (p.shop || "Shop 1") === targetShop
+      ) ?? null
+      : null;
+    setSelectedParty(matched);
     setPartySearch(existingPartyName);
     const existingPaid = item.paid_amount ?? 0;
     setPayingNow(existingPaid > 0 ? String(existingPaid) : "");
-    setItemShop(item.shop || "Shop 1");
+    setPaymentMethod("Cash");
+    setItemShop(targetShop);
     const rate = isPurchase
       ? (item as Purchase).purchase_rate
       : (item as Sale).sale_rate;
@@ -429,37 +439,29 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
     const paidAmt = roundCurrency(Number(payingNow) || 0);
     const payload = isPurchase
       ? {
-          date: values.date,
-          product_name: values.product_name ?? "",
-          purchase_rate: safeRate,
-          pcs: safePcs,
-          notes: values.notes ?? "",
-          buyer_name: resolvedPartyName,
-          paid_amount: paidAmt,
-          shop: itemShop,
-          ...(!editingItem && selectedParty
-            ? {
-                buyer_id: selectedParty.party_id,
-                payment_method: paymentMethod,
-              }
-            : {}),
-        }
+        date: values.date,
+        product_name: values.product_name ?? "",
+        purchase_rate: safeRate,
+        pcs: safePcs,
+        notes: values.notes ?? "",
+        buyer_name: resolvedPartyName,
+        paid_amount: paidAmt,
+        shop: itemShop,
+        ...(selectedParty ? { buyer_id: selectedParty.party_id } : {}),
+        ...(paidAmt > 0 ? { payment_method: paymentMethod } : {}),
+      }
       : {
-          date: values.date,
-          product_name: values.product_name ?? "",
-          sale_rate: safeRate,
-          pcs: safePcs,
-          notes: values.notes ?? "",
-          customer_name: resolvedPartyName,
-          paid_amount: paidAmt,
-          shop: itemShop,
-          ...(!editingItem && selectedParty
-            ? {
-                customer_id: selectedParty.party_id,
-                payment_method: paymentMethod,
-              }
-            : {}),
-        };
+        date: values.date,
+        product_name: values.product_name ?? "",
+        sale_rate: safeRate,
+        pcs: safePcs,
+        notes: values.notes ?? "",
+        customer_name: resolvedPartyName,
+        paid_amount: paidAmt,
+        shop: itemShop,
+        ...(selectedParty ? { customer_id: selectedParty.party_id } : {}),
+        ...(paidAmt > 0 ? { payment_method: paymentMethod } : {}),
+      };
 
     const schema = isPurchase ? purchaseSchema : saleSchema;
     const validation = schema.safeParse(payload);
@@ -495,46 +497,46 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
 
     const optimisticRecord: Purchase | Sale = isPurchase
       ? {
-          purchase_id: tempId,
-          date: validation.data.date,
-          product_name: validation.data.product_name,
-          purchase_rate: safeRate,
-          pcs: safePcs,
-          total_amount: totalAmount,
-          notes: validation.data.notes ?? "",
-          buyer_name: resolvedPartyName,
-          paid_amount: paidAmt,
-          balance_amount: balanceAmt,
-          shop: itemShop,
-          created_at: editingItem?.created_at ?? nowIso,
-          updated_at: nowIso,
-          is_deleted: false,
-        }
+        purchase_id: tempId,
+        date: validation.data.date,
+        product_name: validation.data.product_name,
+        purchase_rate: safeRate,
+        pcs: safePcs,
+        total_amount: totalAmount,
+        notes: validation.data.notes ?? "",
+        buyer_name: resolvedPartyName,
+        paid_amount: paidAmt,
+        balance_amount: balanceAmt,
+        shop: itemShop,
+        created_at: editingItem?.created_at ?? nowIso,
+        updated_at: nowIso,
+        is_deleted: false,
+      }
       : {
-          sale_id: tempId,
-          date: validation.data.date,
-          product_name: validation.data.product_name,
-          sale_rate: safeRate,
-          pcs: safePcs,
-          total_amount: totalAmount,
-          notes: validation.data.notes ?? "",
-          customer_name: resolvedPartyName,
-          paid_amount: paidAmt,
-          balance_amount: balanceAmt,
-          shop: itemShop,
-          created_at: editingItem?.created_at ?? nowIso,
-          updated_at: nowIso,
-          is_deleted: false,
-        };
+        sale_id: tempId,
+        date: validation.data.date,
+        product_name: validation.data.product_name,
+        sale_rate: safeRate,
+        pcs: safePcs,
+        total_amount: totalAmount,
+        notes: validation.data.notes ?? "",
+        customer_name: resolvedPartyName,
+        paid_amount: paidAmt,
+        balance_amount: balanceAmt,
+        shop: itemShop,
+        created_at: editingItem?.created_at ?? nowIso,
+        updated_at: nowIso,
+        is_deleted: false,
+      };
 
     // Optimistically update UI & close modal immediately
     const nextRecords = id
       ? records.map((r) => {
-          const rId = isPurchase
-            ? (r as Purchase).purchase_id
-            : (r as Sale).sale_id;
-          return rId === id ? optimisticRecord : r;
-        })
+        const rId = isPurchase
+          ? (r as Purchase).purchase_id
+          : (r as Sale).sale_id;
+        return rId === id ? optimisticRecord : r;
+      })
       : [optimisticRecord, ...records];
 
     setRecords(nextRecords);
@@ -556,16 +558,19 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
         throw new Error(json.error || `Failed to save ${singular.toLowerCase()}`);
       }
 
-      invalidateClientCache();
-      // Silently replace temp record with server record
-      setRecords((curr) =>
-        curr.map((r) => {
+      // Update this module's cache with the authoritative server record without wiping other modules
+      setRecords((curr) => {
+        const updated = curr.map((r) => {
           const rId = isPurchase
             ? (r as Purchase).purchase_id
             : (r as Sale).sale_id;
           return rId === tempId ? json.data : r;
-        })
-      );
+        });
+        setClientCache(endpoint, updated);
+        return updated;
+      });
+      invalidateClientCache("/api/products");
+      invalidateClientCache("/api/parties");
       void fetchData();
     } catch (err) {
       setRecords(prevRecords);
@@ -599,7 +604,8 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
       if (!res.ok || !json.success) {
         throw new Error(json.error || `Failed to delete ${singular.toLowerCase()}`);
       }
-      invalidateClientCache();
+      invalidateClientCache("/api/products");
+      invalidateClientCache("/api/parties");
       void fetchData();
     } catch (err) {
       setRecords(prevRecords);
@@ -642,15 +648,15 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
             onClick={() =>
               isPurchase
                 ? exportPurchasesToExcel(
-                    filteredRecords as Purchase[],
-                    "purchases-export.xlsx",
-                    activeSettings.business_name
-                  )
+                  filteredRecords as Purchase[],
+                  "purchases-export.xlsx",
+                  activeSettings.business_name
+                )
                 : exportSalesToExcel(
-                    filteredRecords as Sale[],
-                    "sales-export.xlsx",
-                    activeSettings.business_name
-                  )
+                  filteredRecords as Sale[],
+                  "sales-export.xlsx",
+                  activeSettings.business_name
+                )
             }
           >
             <FileSpreadsheet className="h-4 w-4 text-[#16A34A]" />
@@ -663,15 +669,15 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
             onClick={() =>
               isPurchase
                 ? exportPurchasesToPDF(
-                    filteredRecords as Purchase[],
-                    "purchases-export.pdf",
-                    activeSettings.business_name
-                  )
+                  filteredRecords as Purchase[],
+                  "purchases-export.pdf",
+                  activeSettings.business_name
+                )
                 : exportSalesToPDF(
-                    filteredRecords as Sale[],
-                    "sales-export.pdf",
-                    activeSettings.business_name
-                  )
+                  filteredRecords as Sale[],
+                  "sales-export.pdf",
+                  activeSettings.business_name
+                )
             }
           >
             <FileText className="h-4 w-4 text-[#EF4444]" />
@@ -686,18 +692,16 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
 
       {/* Summary Strip */}
       <div
-        className={`grid grid-cols-2 gap-3 ${
-          isPurchase ? "sm:grid-cols-3" : "lg:grid-cols-4"
-        }`}
+        className={`grid grid-cols-2 gap-3 ${isPurchase ? "sm:grid-cols-3" : "lg:grid-cols-4"
+          }`}
       >
         <Card className="p-4">
           <p className="text-xs font-medium text-[#64748B]">
             Total {plural} Amount
           </p>
           <p
-            className={`mt-1 text-xl font-bold ${
-              isPurchase ? "text-[#2563EB]" : "text-[#16A34A]"
-            }`}
+            className={`mt-1 text-xl font-bold ${isPurchase ? "text-[#2563EB]" : "text-[#16A34A]"
+              }`}
           >
             {formatINR(filteredTotals.amount)}
           </p>
@@ -716,9 +720,8 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
               Available Balance PCS
             </p>
             <p
-              className={`mt-1 text-xl font-bold ${
-                availableBalancePcs >= 0 ? "text-[#0F172A]" : "text-[#EF4444]"
-              }`}
+              className={`mt-1 text-xl font-bold ${availableBalancePcs >= 0 ? "text-[#0F172A]" : "text-[#EF4444]"
+                }`}
             >
               {formatNumber(availableBalancePcs)} PCS
             </p>
@@ -860,7 +863,7 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
                       {formatDisplayDate(item.date)}
                     </TableCell>
                     <TableCell className="font-medium text-[#0F172A]">
-                      {item.product_name || "—"}
+                      {item.product_name || "-"}
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       <Badge variant="secondary">{item.shop || "Shop 1"}</Badge>
@@ -868,7 +871,7 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
                     <TableCell className="whitespace-nowrap text-[#475569]">
                       {(isPurchase
                         ? (item as Purchase).buyer_name
-                        : (item as Sale).customer_name) || "—"}
+                        : (item as Sale).customer_name) || "-"}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {formatINR(rate)}
@@ -879,14 +882,13 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
                       </Badge>
                     </TableCell>
                     <TableCell
-                      className={`text-right font-semibold tabular-nums ${
-                        isPurchase ? "text-[#2563EB]" : "text-[#16A34A]"
-                      }`}
+                      className={`text-right font-semibold tabular-nums ${isPurchase ? "text-[#2563EB]" : "text-[#16A34A]"
+                        }`}
                     >
                       {formatINR(item.total_amount)}
                     </TableCell>
                     <TableCell className="text-right tabular-nums text-[#475569]">
-                      {item.paid_amount > 0 ? formatINR(item.paid_amount) : "—"}
+                      {item.paid_amount > 0 ? formatINR(item.paid_amount) : "-"}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {item.balance_amount > 0 ? (
@@ -898,7 +900,7 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
                       )}
                     </TableCell>
                     <TableCell className="max-w-[200px] truncate text-[#64748B]">
-                      {item.notes || "—"}
+                      {item.notes || "-"}
                     </TableCell>
                     <TableCell className="text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
@@ -1058,7 +1060,7 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
               <div ref={partyBoxRef} className="relative space-y-1.5">
                 <div className="flex items-center justify-between">
                   <Label htmlFor="trade-party">
-                    {isPurchase ? "Buyer" : "Customer"} (Optional — for Due &amp; Payment)
+                    {isPurchase ? "Buyer" : "Customer"} (Optional - for Due &amp; Payment)
                   </Label>
                   {(selectedParty || partySearch) && (
                     <button
@@ -1067,7 +1069,7 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
                         setSelectedParty(null);
                         setPartySearch("");
                         const existingPaid = editingItem ? editingItem.paid_amount ?? 0 : 0;
-    setPayingNow(existingPaid > 0 ? String(existingPaid) : "");
+                        setPayingNow(existingPaid > 0 ? String(existingPaid) : "");
                       }}
                       className="text-[11px] font-medium text-[#EF4444] hover:underline cursor-pointer"
                     >
@@ -1108,9 +1110,8 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
                           )}
                         </div>
                         <span
-                          className={`font-semibold tabular-nums ${
-                            c.balance > 0 ? "text-[#EF4444]" : "text-[#16A34A]"
-                          }`}
+                          className={`font-semibold tabular-nums ${c.balance > 0 ? "text-[#EF4444]" : "text-[#16A34A]"
+                            }`}
                         >
                           Due: {formatINR(c.balance)}
                         </span>
@@ -1120,34 +1121,75 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
                 )}
               </div>
 
-              {!editingItem && selectedParty && (
+              {partySearch.trim().length > 0 && (
                 <div className="space-y-3 border-t border-[#E2E8F0] pt-3">
-                  <div className="grid grid-cols-3 gap-2 text-xs">
-                    <div className="rounded-md bg-white p-2 border border-[#E2E8F0]">
-                      <p className="text-[#64748B]">Previous Due</p>
-                      <p className="mt-0.5 font-semibold text-[#EF4444] tabular-nums">
-                        {formatINR(selectedParty.balance)}
-                      </p>
+                  {!editingItem ? (
+                    <div className="grid grid-cols-3 gap-2 text-xs">
+                      <div className="rounded-md bg-white p-2 border border-[#E2E8F0]">
+                        <p className="text-[#64748B]">Previous Due</p>
+                        <p className="mt-0.5 font-semibold text-[#EF4444] tabular-nums">
+                          {formatINR(selectedParty?.balance ?? 0)}
+                        </p>
+                      </div>
+                      <div className="rounded-md bg-white p-2 border border-[#E2E8F0]">
+                        <p className="text-[#64748B]">
+                          New {isPurchase ? "Purchase" : "Sale"}
+                        </p>
+                        <p className="mt-0.5 font-semibold text-[#2563EB] tabular-nums">
+                          {formatINR(liveTotal)}
+                        </p>
+                      </div>
+                      <div className="rounded-md bg-white p-2 border border-[#E2E8F0]">
+                        <p className="text-[#64748B]">Total Payable</p>
+                        <p className="mt-0.5 font-bold text-[#0F172A] tabular-nums">
+                          {formatINR(
+                            roundCurrency(
+                              (selectedParty?.balance ?? 0) + liveTotal
+                            )
+                          )}
+                        </p>
+                      </div>
                     </div>
-                    <div className="rounded-md bg-white p-2 border border-[#E2E8F0]">
-                      <p className="text-[#64748B]">
-                        New {isPurchase ? "Purchase" : "Sale"}
-                      </p>
-                      <p className="mt-0.5 font-semibold text-[#2563EB] tabular-nums">
-                        {formatINR(liveTotal)}
-                      </p>
+                  ) : (
+                    <div className="grid grid-cols-3 gap-2 text-xs">
+                      <div className="rounded-md bg-white p-2 border border-[#E2E8F0]">
+                        <p className="text-[#64748B]">Bill Amount</p>
+                        <p className="mt-0.5 font-semibold text-[#2563EB] tabular-nums">
+                          {formatINR(liveTotal)}
+                        </p>
+                      </div>
+                      <div className="rounded-md bg-white p-2 border border-[#E2E8F0]">
+                        <p className="text-[#64748B]">Paid</p>
+                        <p className="mt-0.5 font-semibold text-[#16A34A] tabular-nums">
+                          {formatINR(roundCurrency(Number(payingNow) || 0))}
+                        </p>
+                      </div>
+                      <div className="rounded-md bg-white p-2 border border-[#E2E8F0]">
+                        <p className="text-[#64748B]">Bill Balance</p>
+                        <p className="mt-0.5 font-bold text-[#0F172A] tabular-nums">
+                          {formatINR(
+                            roundCurrency(
+                              Math.max(0, liveTotal - (Number(payingNow) || 0))
+                            )
+                          )}
+                        </p>
+                      </div>
                     </div>
-                    <div className="rounded-md bg-white p-2 border border-[#E2E8F0]">
-                      <p className="text-[#64748B]">Total Payable</p>
-                      <p className="mt-0.5 font-bold text-[#0F172A] tabular-nums">
-                        {formatINR(roundCurrency(selectedParty.balance + liveTotal))}
-                      </p>
-                    </div>
-                  </div>
+                  )}
+
+                  {!selectedParty && !editingItem && (
+                    <p className="text-[11px] font-medium text-[#2563EB]">
+                      New {isPurchase ? "buyer" : "customer"} &ldquo;
+                      {partySearch.trim()}&rdquo; will be added automatically to{" "}
+                      {isPurchase ? "Buyers" : "Customers"} ({itemShop}).
+                    </p>
+                  )}
 
                   <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                     <div className="space-y-1">
-                      <Label htmlFor="paying-now">Paying Now (₹)</Label>
+                      <Label htmlFor="paying-now">
+                        {editingItem ? "Paid Amount (₹)" : "Paying Now (₹)"}
+                      </Label>
                       <CurrencyInput
                         id="paying-now"
                         value={payingNow}
@@ -1179,25 +1221,32 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
 
                   <div className="flex items-center justify-between rounded-md bg-white px-3 py-2 border border-[#E2E8F0] text-xs">
                     <span className="font-medium text-[#64748B]">
-                      New Remaining Balance
+                      {editingItem ? "Remaining Bill Balance" : "New Remaining Balance"}
                     </span>
                     <span
-                      className={`text-sm font-bold tabular-nums ${
-                        roundCurrency(
-                          selectedParty.balance +
+                      className={`text-sm font-bold tabular-nums ${(editingItem
+                          ? roundCurrency(
+                            Math.max(0, liveTotal - (Number(payingNow) || 0))
+                          )
+                          : roundCurrency(
+                            (selectedParty?.balance ?? 0) +
                             liveTotal -
                             (Number(payingNow) || 0)
-                        ) > 0
+                          )) > 0
                           ? "text-[#EF4444]"
                           : "text-[#16A34A]"
-                      }`}
+                        }`}
                     >
                       {formatINR(
-                        roundCurrency(
-                          selectedParty.balance +
+                        editingItem
+                          ? roundCurrency(
+                            Math.max(0, liveTotal - (Number(payingNow) || 0))
+                          )
+                          : roundCurrency(
+                            (selectedParty?.balance ?? 0) +
                             liveTotal -
                             (Number(payingNow) || 0)
-                        )
+                          )
                       )}
                     </span>
                   </div>

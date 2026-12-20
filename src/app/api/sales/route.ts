@@ -1,7 +1,10 @@
 import { NextRequest } from "next/server";
 import { apiOk, handleApiError, requireAdminApi } from "@/lib/auth/api-response";
 import { createSale, listSales } from "@/lib/google-sheets/sales";
-import { createPartyLedgerEntriesBatch } from "@/lib/google-sheets/parties";
+import {
+  createPartyLedgerEntriesBatch,
+  ensurePartyIdForTrade,
+} from "@/lib/google-sheets/parties";
 import { saleSchema } from "@/lib/validations/sale";
 
 export async function GET(req: NextRequest) {
@@ -28,13 +31,19 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const parsed = saleSchema.parse(body);
     const created = await createSale(parsed);
+    const partyId = await ensurePartyIdForTrade({
+      party_type: "customer",
+      party_id: parsed.customer_id,
+      party_name: created.customer_name,
+      shop: created.shop,
+    });
 
-    if (parsed.customer_id && (created.total_amount > 0 || parsed.paid_amount > 0)) {
+    if (partyId && (created.total_amount > 0 || parsed.paid_amount > 0)) {
       if (created.total_amount > 0) {
         await createPartyLedgerEntriesBatch([
           {
             party_type: "customer",
-            party_id: parsed.customer_id,
+            party_id: partyId,
             date: created.date,
             entry_type: "bill",
             description: created.product_name
@@ -42,7 +51,8 @@ export async function POST(req: NextRequest) {
               : `Sales Bill (${created.pcs} PCS)`,
             amount: created.total_amount,
             paid_amount: parsed.paid_amount,
-            payment_method: parsed.paid_amount > 0 ? parsed.payment_method || "Cash" : "",
+            payment_method:
+              parsed.paid_amount > 0 ? parsed.payment_method || "Cash" : "",
             notes: created.notes,
             shop: created.shop,
           },
@@ -51,7 +61,7 @@ export async function POST(req: NextRequest) {
         await createPartyLedgerEntriesBatch([
           {
             party_type: "customer",
-            party_id: parsed.customer_id,
+            party_id: partyId,
             date: created.date,
             entry_type: "payment",
             description: "Payment with Sale",

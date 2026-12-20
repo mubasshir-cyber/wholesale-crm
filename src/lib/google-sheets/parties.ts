@@ -244,6 +244,34 @@ export async function createParty(input: PartyInput): Promise<Party> {
   });
 }
 
+export async function ensurePartyIdForTrade(options: {
+  party_type: PartyType;
+  party_id?: string;
+  party_name?: string;
+  shop: string;
+}): Promise<string | undefined> {
+  if (options.party_id?.trim()) return options.party_id.trim();
+  const cleanName = (options.party_name ?? "").trim();
+  if (!cleanName) return undefined;
+
+  const targetShop = (options.shop || "Shop 1").trim() || "Shop 1";
+  const existing = await listParties(options.party_type);
+  const match = existing.find(
+    (p) =>
+      p.name.trim().toLowerCase() === cleanName.toLowerCase() &&
+      (p.shop || "Shop 1") === targetShop
+  );
+  if (match) return match.party_id;
+
+  const created = await createParty({
+    party_type: options.party_type,
+    name: cleanName,
+    shop: targetShop,
+    opening_balance: 0,
+  });
+  return created.party_id;
+}
+
 export async function updateParty(
   partyId: string,
   input: PartyInput

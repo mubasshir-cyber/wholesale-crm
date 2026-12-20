@@ -59,45 +59,30 @@ export default function DashboardPage() {
     const cachedS = getClientCache<Sale[]>("/api/sales");
     const cachedE = getClientCache<Expense[]>("/api/expenses");
     const cachedSav = getClientCache<Saving[]>("/api/savings");
-    const hasAllCached = Boolean(cachedP && cachedS && cachedE && cachedSav);
+    const hasCoreCached = Boolean(cachedP || cachedS || cachedE || cachedSav);
 
-    if (hasAllCached) {
-      setPurchases(cachedP!);
-      setSales(cachedS!);
-      setExpenses(cachedE!);
-      setSavings(cachedSav!);
+    if (cachedP) setPurchases(cachedP);
+    if (cachedS) setSales(cachedS);
+    if (cachedE) setExpenses(cachedE);
+    if (cachedSav) setSavings(cachedSav);
+    if (hasCoreCached) {
       setLoading(false);
     }
 
     setError(null);
     try {
-      const [pRes, sRes, eRes, savRes] = await Promise.all([
-        fetch("/api/purchases"),
-        fetch("/api/sales"),
-        fetch("/api/expenses"),
-        fetch("/api/savings"),
-      ]);
-      const [pJson, sJson, eJson, savJson] = await Promise.all([
-        pRes.json(),
-        sRes.json(),
-        eRes.json(),
-        savRes.json(),
-      ]);
-
-      if (!pRes.ok || !pJson.success) {
-        throw new Error(pJson.error || "Failed to load purchases");
-      }
-      if (!sRes.ok || !sJson.success) {
-        throw new Error(sJson.error || "Failed to load sales");
-      }
-      if (!eRes.ok || !eJson.success) {
-        throw new Error(eJson.error || "Failed to load expenses");
+      const res = await fetch("/api/bootstrap");
+      const json = await res.json();
+      if (!res.ok || !json.success || !json.data) {
+        throw new Error(json.error || "Failed to load dashboard");
       }
 
-      const nextP = pJson.data ?? [];
-      const nextS = sJson.data ?? [];
-      const nextE = eJson.data ?? [];
-      const nextSav = savRes.ok && savJson.success ? savJson.data ?? [] : [];
+      const d = json.data;
+      const nextP: Purchase[] = d.purchases ?? [];
+      const nextS: Sale[] = d.sales ?? [];
+      const nextE: Expense[] = d.expenses ?? [];
+      const nextSav: Saving[] = d.savings ?? [];
+
       setPurchases(nextP);
       setSales(nextS);
       setExpenses(nextE);
@@ -106,8 +91,11 @@ export default function DashboardPage() {
       setClientCache("/api/sales", nextS);
       setClientCache("/api/expenses", nextE);
       setClientCache("/api/savings", nextSav);
+      if (Array.isArray(d.customers)) setClientCache("/api/parties?type=customer", d.customers);
+      if (Array.isArray(d.buyers)) setClientCache("/api/parties?type=buyer", d.buyers);
+      if (Array.isArray(d.products)) setClientCache("/api/products", d.products);
     } catch (err) {
-      if (!hasAllCached) {
+      if (!hasCoreCached) {
         setError(err instanceof Error ? err.message : "Failed to load dashboard");
       }
     } finally {
@@ -177,7 +165,7 @@ export default function DashboardPage() {
       <div className="flex flex-col gap-3">
         <div>
           <h2 className="text-lg font-semibold text-[#0F172A]">
-            Business Overview{activeShop !== "all" ? ` — ${activeShop}` : " (All Shops)"}
+            Business Overview{activeShop !== "all" ? ` - ${activeShop}` : " (All Shops)"}
           </h2>
           <p className="text-xs text-[#64748B]">
             Real-time wholesale performance metrics calculated from Google Sheets.
@@ -261,11 +249,10 @@ export default function DashboardPage() {
                 </div>
               </div>
               <p
-                className={`mt-2 text-lg sm:text-2xl font-bold tabular-nums whitespace-nowrap ${
-                  summary.tradingDifference >= 0
+                className={`mt-2 text-lg sm:text-2xl font-bold tabular-nums whitespace-nowrap ${summary.tradingDifference >= 0
                     ? "text-[#16A34A]"
                     : "text-[#EF4444]"
-                }`}
+                  }`}
               >
                 {formatINR(summary.tradingDifference)}
               </p>
@@ -318,9 +305,8 @@ export default function DashboardPage() {
                 </div>
               </div>
               <p
-                className={`mt-2 text-lg sm:text-2xl font-bold tabular-nums whitespace-nowrap ${
-                  summary.balancePcs >= 0 ? "text-[#0F172A]" : "text-[#EF4444]"
-                }`}
+                className={`mt-2 text-lg sm:text-2xl font-bold tabular-nums whitespace-nowrap ${summary.balancePcs >= 0 ? "text-[#0F172A]" : "text-[#EF4444]"
+                  }`}
               >
                 {formatNumber(summary.balancePcs)} PCS
               </p>
@@ -335,21 +321,19 @@ export default function DashboardPage() {
                   Profit / Loss
                 </p>
                 <div
-                  className={`flex h-8 w-8 items-center justify-center rounded-lg ${
-                    summary.cashStyleSurplus >= 0
+                  className={`flex h-8 w-8 items-center justify-center rounded-lg ${summary.cashStyleSurplus >= 0
                       ? "bg-[#F0FDF4] text-[#16A34A]"
                       : "bg-[#FEF2F2] text-[#EF4444]"
-                  }`}
+                    }`}
                 >
                   <Wallet className="h-4 w-4" />
                 </div>
               </div>
               <p
-                className={`mt-2 text-lg sm:text-2xl font-bold tabular-nums whitespace-nowrap ${
-                  summary.cashStyleSurplus >= 0
+                className={`mt-2 text-lg sm:text-2xl font-bold tabular-nums whitespace-nowrap ${summary.cashStyleSurplus >= 0
                     ? "text-[#16A34A]"
                     : "text-[#EF4444]"
-                }`}
+                  }`}
               >
                 {formatINR(summary.cashStyleSurplus)}
               </p>
@@ -417,7 +401,7 @@ export default function DashboardPage() {
                   <strong className="text-[#0F172A]">
                     {summary.latestTransactionDate
                       ? formatDisplayDate(summary.latestTransactionDate)
-                      : "—"}
+                      : "-"}
                   </strong>
                 </span>
               </div>

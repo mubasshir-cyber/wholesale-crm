@@ -327,11 +327,10 @@ export default function ReportsPage() {
                 <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3">
                   <p className="text-xs text-[#64748B]">Trading Difference</p>
                   <p
-                    className={`mt-1 text-base font-bold tabular-nums ${
-                      report.summary.tradingDifference >= 0
+                    className={`mt-1 text-base font-bold tabular-nums ${report.summary.tradingDifference >= 0
                         ? "text-[#16A34A]"
                         : "text-[#EF4444]"
-                    }`}
+                      }`}
                   >
                     {formatINR(report.summary.tradingDifference)}
                   </p>
@@ -339,11 +338,10 @@ export default function ReportsPage() {
                 <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3">
                   <p className="text-xs text-[#64748B]">Cash-style Surplus</p>
                   <p
-                    className={`mt-1 text-base font-bold tabular-nums ${
-                      report.summary.cashStyleSurplus >= 0
+                    className={`mt-1 text-base font-bold tabular-nums ${report.summary.cashStyleSurplus >= 0
                         ? "text-[#0F172A]"
                         : "text-[#EF4444]"
-                    }`}
+                      }`}
                   >
                     {formatINR(report.summary.cashStyleSurplus)}
                   </p>
@@ -442,20 +440,18 @@ export default function ReportsPage() {
                             {formatINR(d.expenses)}
                           </TableCell>
                           <TableCell
-                            className={`text-right font-medium tabular-nums ${
-                              d.tradingDifference >= 0
+                            className={`text-right font-medium tabular-nums ${d.tradingDifference >= 0
                                 ? "text-[#16A34A]"
                                 : "text-[#EF4444]"
-                            }`}
+                              }`}
                           >
                             {formatINR(d.tradingDifference)}
                           </TableCell>
                           <TableCell
-                            className={`text-right font-semibold tabular-nums ${
-                              d.cashStyleSurplus >= 0
+                            className={`text-right font-semibold tabular-nums ${d.cashStyleSurplus >= 0
                                 ? "text-[#0F172A]"
                                 : "text-[#EF4444]"
-                            }`}
+                              }`}
                           >
                             {formatINR(d.cashStyleSurplus)}
                           </TableCell>
@@ -501,10 +497,10 @@ export default function ReportsPage() {
                             {formatDisplayDate(p.date)}
                           </TableCell>
                           <TableCell className="font-medium">
-                            {p.product_name || "—"}
+                            {p.product_name || "-"}
                           </TableCell>
                           <TableCell className="text-[#475569]">
-                            {p.buyer_name || "—"}
+                            {p.buyer_name || "-"}
                           </TableCell>
                           <TableCell className="text-right tabular-nums">
                             {formatINR(p.purchase_rate)}
@@ -557,10 +553,10 @@ export default function ReportsPage() {
                             {formatDisplayDate(s.date)}
                           </TableCell>
                           <TableCell className="font-medium">
-                            {s.product_name || "—"}
+                            {s.product_name || "-"}
                           </TableCell>
                           <TableCell className="text-[#475569]">
-                            {s.customer_name || "—"}
+                            {s.customer_name || "-"}
                           </TableCell>
                           <TableCell className="text-right tabular-nums">
                             {formatINR(s.sale_rate)}
@@ -628,7 +624,7 @@ export default function ReportsPage() {
 
           {/* Print-Only Branded Footer */}
           <div className="print-only hidden items-center justify-between border-t border-[#E2E8F0] pt-3 text-[10px] text-[#64748B]">
-            <span>{activeSettings.business_name} — Confidential Business Statement</span>
+            <span>{activeSettings.business_name} - Confidential Business Statement</span>
             <span>Generated via Wholesale CRM</span>
           </div>
         </>

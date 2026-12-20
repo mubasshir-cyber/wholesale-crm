@@ -10,7 +10,7 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Wholesale CRM — Business Management",
+  title: "Wholesale CRM - Business Management",
   description:
     "Wholesale Business Management CRM for daily purchases, sales, expenses, and financial reports.",
 };
