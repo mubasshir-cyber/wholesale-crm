@@ -12,6 +12,12 @@ export const settingsSchema = z.object({
     .max(45000, "Logo image is too large. Please upload a smaller image.")
     .optional()
     .default("/logo.svg"),
+  address: z.string().trim().max(300, "Address is too long").optional().default(""),
+  phones: z
+    .array(z.string().trim().min(1).max(25))
+    .max(10, "Maximum 10 mobile numbers allowed")
+    .optional()
+    .default([]),
   expense_categories: z
     .array(
       z
@@ -39,6 +45,8 @@ export const settingsSchema = z.object({
       z.object({
         business_name: z.string().trim().max(100).optional(),
         logo_url: z.string().trim().max(45000).optional(),
+        address: z.string().trim().max(300).optional(),
+        phones: z.array(z.string().trim().min(1).max(25)).max(10).optional(),
         expense_categories: z
           .array(z.string().trim().min(1).max(60))
           .max(30)

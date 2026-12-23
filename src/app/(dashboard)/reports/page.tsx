@@ -226,7 +226,12 @@ export default function ReportsPage() {
                 report,
                 periodLabel,
                 "wholesale-crm-report.pdf",
-                activeSettings.business_name
+                {
+                  businessName: activeSettings.business_name,
+                  logoUrl: activeSettings.logo_url,
+                  address: activeSettings.address,
+                  phones: activeSettings.phones,
+                }
               )
             }
           >

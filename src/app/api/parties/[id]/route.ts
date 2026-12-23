@@ -5,6 +5,7 @@ import {
   handleApiError,
   requireAdminApi,
 } from "@/lib/auth/api-response";
+import { proxyToBackend } from "@/lib/backend-proxy";
 import { softDeleteParty, updateParty } from "@/lib/google-sheets/parties";
 import { partySchema } from "@/lib/validations/party";
 import type { PartyType } from "@/types/party";
@@ -20,6 +21,9 @@ export async function PUT(
 ) {
   const authError = await requireAdminApi(req);
   if (authError) return authError;
+
+  const proxied = await proxyToBackend(req);
+  if (proxied) return proxied;
 
   try {
     const { id } = await context.params;
@@ -39,6 +43,9 @@ export async function DELETE(
 ) {
   const authError = await requireAdminApi(req);
   if (authError) return authError;
+
+  const proxied = await proxyToBackend(req);
+  if (proxied) return proxied;
 
   try {
     const { id } = await context.params;

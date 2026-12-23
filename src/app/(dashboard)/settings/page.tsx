@@ -62,6 +62,10 @@ export default function SettingsPage() {
   const [settings, setSettings] = React.useState<AppSettings | null>(null);
   const [businessName, setBusinessName] = React.useState("");
   const [logoUrl, setLogoUrl] = React.useState(DEFAULT_SETTINGS.logo_url);
+  const [address, setAddress] = React.useState("");
+  const [phones, setPhones] = React.useState<string[]>([]);
+  const [newPhone, setNewPhone] = React.useState("");
+  const [shopNewPhone, setShopNewPhone] = React.useState("");
   const [categories, setCategories] = React.useState<string[]>([]);
   const [newCategory, setNewCategory] = React.useState("");
   const [shops, setShops] = React.useState<string[]>([...DEFAULT_SHOPS]);
@@ -92,6 +96,8 @@ export default function SettingsPage() {
       setSettings(json.data);
       setBusinessName(json.data.business_name);
       setLogoUrl(json.data.logo_url || DEFAULT_SETTINGS.logo_url);
+      setAddress(json.data.address || "");
+      setPhones(Array.isArray(json.data.phones) ? json.data.phones : []);
       setCategories(json.data.expense_categories);
       setShops(
         Array.isArray(json.data.shops) && json.data.shops.length > 0
@@ -227,6 +233,42 @@ export default function SettingsPage() {
     }
   }
 
+  function handleAddPhone() {
+    const trimmed = newPhone.trim();
+    if (!trimmed) return;
+    if (phones.some((p) => p === trimmed)) {
+      toast.error("Mobile number already added");
+      return;
+    }
+    setPhones((prev) => [...prev, trimmed]);
+    setNewPhone("");
+  }
+
+  function handleRemovePhone(phone: string) {
+    setPhones((prev) => prev.filter((p) => p !== phone));
+  }
+
+  function handleAddShopPhone(shopName: string) {
+    const trimmed = shopNewPhone.trim();
+    if (!trimmed) return;
+    const currentPhones = shopProfiles[shopName]?.phones ?? phones;
+    if (currentPhones.some((p) => p === trimmed)) {
+      toast.error("Mobile number already added");
+      return;
+    }
+    updateShopProfile(shopName, {
+      phones: [...currentPhones, trimmed],
+    });
+    setShopNewPhone("");
+  }
+
+  function handleRemoveShopPhone(shopName: string, phone: string) {
+    const currentPhones = shopProfiles[shopName]?.phones ?? phones;
+    updateShopProfile(shopName, {
+      phones: currentPhones.filter((p) => p !== phone),
+    });
+  }
+
   function handleAddShopCategory(shopName: string) {
     const trimmed = shopNewCat.trim();
     if (!trimmed) return;
@@ -282,6 +324,8 @@ export default function SettingsPage() {
         body: JSON.stringify({
           business_name: businessName.trim(),
           logo_url: logoUrl.trim() || DEFAULT_SETTINGS.logo_url,
+          address: address.trim(),
+          phones,
           expense_categories: categories,
           shops: cleanedShops,
           shop_profiles: shopProfiles,
@@ -458,6 +502,81 @@ export default function SettingsPage() {
                         />
                       </div>
                     </div>
+
+                    <div className="space-y-1.5">
+                      <Label>Shop Address (Optional, shown on PDFs)</Label>
+                      <Input
+                        value={profile.address ?? ""}
+                        onChange={(e) =>
+                          updateShopProfile(currentShopName, {
+                            address: e.target.value,
+                          })
+                        }
+                        placeholder="Leave blank to use Global Address"
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <Label>Shop Mobile Numbers (shown on PDFs)</Label>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 px-2 text-xs"
+                          onClick={() =>
+                            updateShopProfile(currentShopName, {
+                              phones: [...phones],
+                            })
+                          }
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          Copy Global
+                        </Button>
+                      </div>
+                      <div className="flex gap-2">
+                        <Input
+                          value={shopNewPhone}
+                          onChange={(e) => setShopNewPhone(e.target.value)}
+                          placeholder="e.g. +91 9876543210"
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              handleAddShopPhone(currentShopName);
+                            }
+                          }}
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => handleAddShopPhone(currentShopName)}
+                        >
+                          <Plus className="h-4 w-4" />
+                          Add
+                        </Button>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {(profile.phones ?? phones).map((ph) => (
+                          <Badge
+                            key={ph}
+                            variant="secondary"
+                            className="gap-1.5 px-3 py-1 text-xs"
+                          >
+                            <span>{ph}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleRemoveShopPhone(currentShopName, ph)
+                              }
+                              className="rounded-full p-0.5 text-[#64748B] hover:bg-[#E2E8F0] hover:text-[#EF4444] cursor-pointer"
+                              aria-label={`Remove ${ph}`}
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
                   </CardContent>
                 </Card>
 
@@ -601,6 +720,58 @@ export default function SettingsPage() {
                     onChange={(e) => setBusinessName(e.target.value)}
                     required
                   />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="business-address">Business Address (Shown on all PDFs)</Label>
+                  <Input
+                    id="business-address"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    placeholder="e.g. Shop 12, Textile Market, Ring Road, Surat"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label>Mobile Numbers (Multiple allowed, shown on all PDFs)</Label>
+                  <div className="flex gap-2">
+                    <Input
+                      value={newPhone}
+                      onChange={(e) => setNewPhone(e.target.value)}
+                      placeholder="e.g. +91 9876543210"
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleAddPhone();
+                        }
+                      }}
+                    />
+                    <Button type="button" variant="outline" onClick={handleAddPhone}>
+                      <Plus className="h-4 w-4" />
+                      Add
+                    </Button>
+                  </div>
+                  {phones.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {phones.map((ph) => (
+                        <Badge
+                          key={ph}
+                          variant="secondary"
+                          className="gap-1.5 px-3 py-1 text-xs"
+                        >
+                          <span>{ph}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemovePhone(ph)}
+                            className="rounded-full p-0.5 text-[#64748B] hover:bg-[#E2E8F0] hover:text-[#EF4444] cursor-pointer"
+                            aria-label={`Remove ${ph}`}
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

@@ -5,6 +5,7 @@ import {
   handleApiError,
   requireAdminApi,
 } from "@/lib/auth/api-response";
+import { proxyToBackend } from "@/lib/backend-proxy";
 import {
   createParty,
   listPartiesWithBalances,
@@ -20,6 +21,9 @@ function parsePartyType(raw: string | null): PartyType | null {
 export async function GET(req: NextRequest) {
   const authError = await requireAdminApi(req);
   if (authError) return authError;
+
+  const proxied = await proxyToBackend(req);
+  if (proxied) return proxied;
 
   try {
     const { searchParams } = new URL(req.url);
@@ -38,6 +42,9 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const authError = await requireAdminApi(req);
   if (authError) return authError;
+
+  const proxied = await proxyToBackend(req);
+  if (proxied) return proxied;
 
   try {
     const body = await req.json();

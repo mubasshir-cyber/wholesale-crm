@@ -9,6 +9,7 @@ import {
   IndianRupee,
   FilePlus2,
   BookOpen,
+  MessageCircle,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -56,6 +57,7 @@ import {
   setClientCache,
 } from "@/lib/client-cache";
 import { useAppSettings } from "@/components/layout/SettingsContext";
+import { buildWhatsAppShareUrl } from "@/lib/exports/export-utils";
 import { PAYMENT_METHODS } from "@/config/constants";
 import { partyLedgerSchema, partySchema } from "@/lib/validations/party";
 import type {
@@ -80,7 +82,7 @@ function parsePhoneParts(raw: string): { code: string; digits: string } {
 const PAGE_SIZE = 10;
 
 export function PartyModuleView({ partyType }: { partyType: PartyType }) {
-  const { settings, activeShop } = useAppSettings();
+  const { settings, activeSettings, activeShop } = useAppSettings();
   const isCustomer = partyType === "customer";
   const singular = isCustomer ? "Customer" : "Buyer";
   const plural = isCustomer ? "Customers" : "Buyers";
@@ -93,7 +95,7 @@ export function PartyModuleView({ partyType }: { partyType: PartyType }) {
 
   const [search, setSearch] = React.useState("");
   const [balanceFilter, setBalanceFilter] = React.useState<
-    "all" | "pending" | "settled"
+    "all" | "pending" | "advance" | "settled"
   >("all");
   const [page, setPage] = React.useState(1);
 
@@ -126,6 +128,7 @@ export function PartyModuleView({ partyType }: { partyType: PartyType }) {
   const [entryDesc, setEntryDesc] = React.useState("");
   const [entryAmount, setEntryAmount] = React.useState("");
   const [entryPaidAmount, setEntryPaidAmount] = React.useState("");
+  const [entryAdvanceConfirmed, setEntryAdvanceConfirmed] = React.useState(false);
   const [entryMethod, setEntryMethod] = React.useState("Cash");
   const [entryNotes, setEntryNotes] = React.useState("");
   const [savingEntry, setSavingEntry] = React.useState(false);
@@ -211,7 +214,8 @@ export function PartyModuleView({ partyType }: { partyType: PartyType }) {
         return false;
       }
       if (balanceFilter === "pending" && p.balance <= 0) return false;
-      if (balanceFilter === "settled" && p.balance > 0) return false;
+      if (balanceFilter === "advance" && p.balance >= 0) return false;
+      if (balanceFilter === "settled" && p.balance !== 0) return false;
       return true;
     });
   }, [parties, activeShop, search, balanceFilter]);
@@ -357,6 +361,7 @@ export function PartyModuleView({ partyType }: { partyType: PartyType }) {
     );
     setEntryAmount("");
     setEntryPaidAmount("");
+    setEntryAdvanceConfirmed(false);
     setEntryMethod("Cash");
     setEntryNotes("");
     setEntryModalOpen(true);
@@ -370,14 +375,48 @@ export function PartyModuleView({ partyType }: { partyType: PartyType }) {
     setEntryDesc(entry.description);
     setEntryAmount(String(entry.amount));
     setEntryPaidAmount(String(entry.paid_amount ?? 0));
+    setEntryAdvanceConfirmed(false);
     setEntryMethod(entry.payment_method || "Cash");
     setEntryNotes(entry.notes);
     setEntryModalOpen(true);
   }
 
+  const entryPayableTarget = React.useMemo(() => {
+    if (!entryParty) return 0;
+    if (editingEntry) {
+      return entryType === "bill"
+        ? Math.max(0, roundCurrency(Number(entryAmount) || 0))
+        : Math.max(0, roundCurrency(entryParty.balance + (editingEntry.amount ?? 0)));
+    }
+    const billNum = entryType === "bill" ? roundCurrency(Number(entryAmount) || 0) : 0;
+    return Math.max(0, roundCurrency((entryParty.balance ?? 0) + billNum));
+  }, [entryParty, editingEntry, entryType, entryAmount]);
+
+  const entryPaidNum =
+    entryType === "payment"
+      ? roundCurrency(Number(entryAmount) || 0)
+      : roundCurrency(Number(entryPaidAmount) || 0);
+
+  const entryExtraAdvance =
+    entryPaidNum > entryPayableTarget
+      ? roundCurrency(entryPaidNum - entryPayableTarget)
+      : 0;
+
+  React.useEffect(() => {
+    if (entryExtraAdvance <= 0 && entryAdvanceConfirmed) {
+      setEntryAdvanceConfirmed(false);
+    }
+  }, [entryExtraAdvance, entryAdvanceConfirmed]);
+
   async function handleSaveEntry(e: React.FormEvent) {
     e.preventDefault();
     if (!entryParty) return;
+    if (entryExtraAdvance > 0 && !entryAdvanceConfirmed) {
+      toast.error(
+        "Please confirm whether the extra amount is an Advance Payment or adjust the paid amount."
+      );
+      return;
+    }
     const parsed = partyLedgerSchema.safeParse({
       party_type: partyType,
       party_id: entryParty.party_id,
@@ -531,12 +570,21 @@ export function PartyModuleView({ partyType }: { partyType: PartyType }) {
           </p>
         </Card>
         <Card className="p-4">
-          <p className="text-xs font-medium text-[#64748B]">{balanceLabel}</p>
+          <p className="text-xs font-medium text-[#64748B]">
+            {summary.balance < 0 ? "Advance Balance" : balanceLabel}
+          </p>
           <p
-            className={`mt-1 text-lg sm:text-xl font-bold tabular-nums ${summary.balance > 0 ? "text-[#EF4444]" : "text-[#0F172A]"
-              }`}
+            className={`mt-1 text-lg sm:text-xl font-bold tabular-nums ${
+              summary.balance > 0
+                ? "text-[#EF4444]"
+                : summary.balance < 0
+                  ? "text-[#16A34A]"
+                  : "text-[#0F172A]"
+            }`}
           >
-            {formatINR(summary.balance)}
+            {summary.balance < 0
+              ? formatINR(Math.abs(summary.balance))
+              : formatINR(summary.balance)}
           </p>
         </Card>
       </div>
@@ -557,7 +605,7 @@ export function PartyModuleView({ partyType }: { partyType: PartyType }) {
             <Select
               value={balanceFilter}
               onValueChange={(v) =>
-                setBalanceFilter(v as "all" | "pending" | "settled")
+                setBalanceFilter(v as "all" | "pending" | "advance" | "settled")
               }
             >
               <SelectTrigger>
@@ -566,6 +614,7 @@ export function PartyModuleView({ partyType }: { partyType: PartyType }) {
               <SelectContent>
                 <SelectItem value="all">All {plural}</SelectItem>
                 <SelectItem value="pending">With Balance Due</SelectItem>
+                <SelectItem value="advance">With Advance</SelectItem>
                 <SelectItem value="settled">Settled (₹0)</SelectItem>
               </SelectContent>
             </Select>
@@ -663,7 +712,9 @@ export function PartyModuleView({ partyType }: { partyType: PartyType }) {
                             : "secondary"
                       }
                     >
-                      {formatINR(p.balance)}
+                      {p.balance < 0
+                        ? `Advance: ${formatINR(Math.abs(p.balance))}`
+                        : formatINR(p.balance)}
                     </Badge>
                   </TableCell>
                   <TableCell className="text-right whitespace-nowrap">
@@ -685,6 +736,68 @@ export function PartyModuleView({ partyType }: { partyType: PartyType }) {
                       >
                         <FilePlus2 className="h-3 w-3" />
                         Bill
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => {
+                          const shopName = p.shop || "Shop 1";
+                          const shopProf = settings.shop_profiles?.[shopName];
+                          const bizName =
+                            shopProf?.business_name?.trim() ||
+                            activeSettings.business_name ||
+                            shopName;
+                          const headerLine =
+                            bizName.trim().toLowerCase() === shopName.trim().toLowerCase()
+                              ? `*${bizName}*`
+                              : `*${bizName}* (${shopName})`;
+                          const shopPhones =
+                            shopProf?.phones && shopProf.phones.length > 0
+                              ? shopProf.phones
+                              : settings.phones ?? [];
+                          const shopAddr =
+                            shopProf?.address?.trim() || settings.address?.trim() || "";
+                          const balText =
+                            p.balance < 0
+                              ? `• *Advance Balance: ${formatINR(Math.abs(p.balance))}*`
+                              : p.balance > 0
+                                ? `• *Balance Due: ${formatINR(p.balance)}*`
+                                : "• *Status: Settled (₹0.00)*";
+                          const reminderLine =
+                            isCustomer && p.balance > 0
+                              ? "Kindly clear the pending balance at your earliest convenience."
+                              : "";
+                          const msg = [
+                            headerLine,
+                            `Hello *${p.name}*, here is your account summary:`,
+                            "",
+                            `• Total Billed: ${formatINR(p.total_billed)}`,
+                            `• Total Paid: ${formatINR(p.total_paid)}`,
+                            balText,
+                            "",
+                            reminderLine,
+                            "Thank you!",
+                            shopPhones.length > 0 ? `Ph: ${shopPhones.join(", ")}` : "",
+                            shopAddr ? `Address: ${shopAddr}` : "",
+                          ]
+                            .filter((line) => line !== undefined)
+                            .filter((line, idx, arr) => {
+                              if (line === "") return idx > 0 && arr[idx - 1] !== "";
+                              return true;
+                            })
+                            .join("\n");
+                          window.open(
+                            buildWhatsAppShareUrl({
+                              phone: p.phone,
+                              message: msg,
+                            }),
+                            "_blank",
+                            "noopener,noreferrer"
+                          );
+                        }}
+                        title="Send Summary on WhatsApp"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5 text-[#16A34A]" />
                       </Button>
                       <Button
                         variant="ghost"
@@ -867,7 +980,9 @@ export function PartyModuleView({ partyType }: { partyType: PartyType }) {
                   : `Add Bill (${entryParty?.name})`}
             </DialogTitle>
             <DialogDescription>
-              Current Balance: {formatINR(entryParty?.balance ?? 0)}
+              {(entryParty?.balance ?? 0) < 0
+                ? `Current Advance: ${formatINR(Math.abs(entryParty?.balance ?? 0))}`
+                : `Current Balance: ${formatINR(entryParty?.balance ?? 0)}`}
             </DialogDescription>
           </DialogHeader>
 
@@ -965,6 +1080,63 @@ export function PartyModuleView({ partyType }: { partyType: PartyType }) {
               </div>
             )}
 
+            {entryExtraAdvance > 0 && !entryAdvanceConfirmed && (
+              <div className="rounded-md border border-[#FCD34D] bg-[#FFFBEB] p-3 text-xs space-y-2">
+                <p className="font-medium text-[#92400E]">
+                  Paying extra{" "}
+                  <span className="font-bold tabular-nums">
+                    {formatINR(entryExtraAdvance)}
+                  </span>{" "}
+                  above the payable amount. Are you paying this extra amount as an
+                  Advance Payment?
+                </p>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-7 px-3 text-xs"
+                    onClick={() => setEntryAdvanceConfirmed(true)}
+                  >
+                    Yes, Advance Payment
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-3 text-xs bg-white"
+                    onClick={() => {
+                      setEntryAdvanceConfirmed(false);
+                      const resetVal =
+                        entryPayableTarget > 0 ? String(entryPayableTarget) : "";
+                      if (entryType === "payment") {
+                        setEntryAmount(resetVal);
+                      } else {
+                        setEntryPaidAmount(resetVal);
+                      }
+                    }}
+                  >
+                    No
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {entryExtraAdvance > 0 && entryAdvanceConfirmed && (
+              <div className="flex items-center justify-between rounded-md border border-[#BBF7D0] bg-[#F0FDF4] px-3 py-2 text-xs">
+                <div>
+                  <span className="font-medium text-[#166534]">
+                    Advance Payment (Extra)
+                  </span>
+                  <p className="text-[11px] text-[#15803D]">
+                    Calculated extra above payable ({formatINR(entryPayableTarget)})
+                  </p>
+                </div>
+                <span className="text-sm font-bold text-[#16A34A] tabular-nums">
+                  {formatINR(entryExtraAdvance)}
+                </span>
+              </div>
+            )}
+
             <div className="space-y-1.5">
               <Label htmlFor="entry-desc">Description</Label>
               <Input
@@ -1013,8 +1185,15 @@ export function PartyModuleView({ partyType }: { partyType: PartyType }) {
             <DialogDescription>
               Opening: {formatINR(ledgerParty?.opening_balance ?? 0)} · Billed:{" "}
               {formatINR(ledgerParty?.total_billed ?? 0)} · Paid:{" "}
-              {formatINR(ledgerParty?.total_paid ?? 0)} · Balance:{" "}
-              <strong>{formatINR(ledgerParty?.balance ?? 0)}</strong>
+              {formatINR(ledgerParty?.total_paid ?? 0)} ·{" "}
+              {(ledgerParty?.balance ?? 0) < 0 ? "Advance" : "Balance"}:{" "}
+              <strong
+                className={
+                  (ledgerParty?.balance ?? 0) < 0 ? "text-[#16A34A]" : ""
+                }
+              >
+                {formatINR(Math.abs(ledgerParty?.balance ?? 0))}
+              </strong>
             </DialogDescription>
           </DialogHeader>
 
@@ -1081,8 +1260,18 @@ export function PartyModuleView({ partyType }: { partyType: PartyType }) {
                       <TableCell className="text-[#64748B]">
                         {row.paidAmt > 0 ? row.payment_method || "-" : "-"}
                       </TableCell>
-                      <TableCell className="text-right font-bold tabular-nums text-[#0F172A]">
-                        {formatINR(row.runningBalance)}
+                      <TableCell
+                        className={`text-right font-bold tabular-nums ${
+                          row.runningBalance < 0
+                            ? "text-[#16A34A]"
+                            : row.runningBalance > 0
+                              ? "text-[#EF4444]"
+                              : "text-[#0F172A]"
+                        }`}
+                      >
+                        {row.runningBalance < 0
+                          ? `Adv: ${formatINR(Math.abs(row.runningBalance))}`
+                          : formatINR(row.runningBalance)}
                       </TableCell>
                       <TableCell className="text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">

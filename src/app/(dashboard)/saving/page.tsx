@@ -344,7 +344,12 @@ export default function SavingPage() {
               exportSavingsToPDF(
                 filtered,
                 "savings-export.pdf",
-                activeSettings.business_name
+                {
+                  businessName: activeSettings.business_name,
+                  logoUrl: activeSettings.logo_url,
+                  address: activeSettings.address,
+                  phones: activeSettings.phones,
+                }
               )
             }
           >

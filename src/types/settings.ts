@@ -1,12 +1,16 @@
 export interface ShopProfile {
   business_name?: string;
   logo_url?: string;
+  address?: string;
+  phones?: string[];
   expense_categories?: string[];
 }
 
 export interface AppSettings {
   business_name: string;
   logo_url: string;
+  address?: string;
+  phones?: string[];
   currency: string;
   currency_symbol: string;
   timezone: string;

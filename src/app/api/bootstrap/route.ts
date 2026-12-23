@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { apiOk, handleApiError, requireAdminApi } from "@/lib/auth/api-response";
+import { proxyToBackend } from "@/lib/backend-proxy";
 import { preloadTabs } from "@/lib/google-sheets/client";
 import { listPurchases } from "@/lib/google-sheets/purchases";
 import { listSales } from "@/lib/google-sheets/sales";
@@ -14,6 +15,9 @@ export const maxDuration = 30;
 export async function GET(req: NextRequest) {
   const authError = await requireAdminApi(req);
   if (authError) return authError;
+
+  const proxied = await proxyToBackend(req);
+  if (proxied) return proxied;
 
   try {
     // Warm all primary tabs in a single Google Sheets batchGet call

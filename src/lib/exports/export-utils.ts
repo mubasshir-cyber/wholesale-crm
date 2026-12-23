@@ -33,12 +33,91 @@ function formatPDFINR(amount: number): string {
   return safe < 0 ? `-Rs. ${formatted}` : `Rs. ${formatted}`;
 }
 
-function addPDFHeaderAndFooter(
+export interface PdfBranding {
+  businessName: string;
+  logoUrl?: string;
+  address?: string;
+  phones?: string[];
+}
+
+function resolveBranding(input: string | PdfBranding): PdfBranding {
+  if (typeof input === "string") {
+    return { businessName: input };
+  }
+  return input;
+}
+
+async function resolveLogoPngDataUrl(logoUrl?: string): Promise<string | null> {
+  const raw = (logoUrl ?? "").trim() || "/logo.svg";
+  if (
+    raw.startsWith("data:image/png") ||
+    raw.startsWith("data:image/jpeg") ||
+    raw.startsWith("data:image/jpg")
+  ) {
+    return raw;
+  }
+  if (typeof window === "undefined") return null;
+
+  const tryLoad = (src: string): Promise<string | null> =>
+    new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        try {
+          const size = 128;
+          const canvas = document.createElement("canvas");
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            resolve(null);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, size, size);
+          resolve(canvas.toDataURL("image/png"));
+        } catch {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+
+  const loaded = await tryLoad(raw);
+  if (loaded) return loaded;
+  if (raw !== "/logo.svg") {
+    return tryLoad("/logo.svg");
+  }
+  return null;
+}
+
+function alignNumericHeaders(rightCols: number[]) {
+  return (data: {
+    section: string;
+    column: { index: number };
+    cell: { styles: { halign?: string } };
+  }) => {
+    if (
+      (data.section === "head" || data.section === "foot") &&
+      rightCols.includes(data.column.index)
+    ) {
+      data.cell.styles.halign = "right";
+    }
+  };
+}
+
+async function addPDFHeaderAndFooter(
   doc: jsPDF,
-  businessName: string,
+  brandingInput: string | PdfBranding,
   reportTitle: string,
   subtitle: string
 ) {
+  const branding = resolveBranding(brandingInput);
+  const businessName = branding.businessName || "Wholesale CRM";
+  const address = (branding.address ?? "").trim();
+  const phones = (branding.phones ?? []).map((p) => p.trim()).filter(Boolean);
+  const resolvedLogo = await resolveLogoPngDataUrl(branding.logoUrl);
+
   const pageCount = doc.getNumberOfPages();
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
@@ -49,38 +128,87 @@ function addPDFHeaderAndFooter(
 
     // Top Header Bar
     doc.setFillColor(15, 23, 42); // #0F172A
-    doc.rect(0, 0, pageWidth, 22, "F");
+    doc.rect(0, 0, pageWidth, 24, "F");
     doc.setFillColor(37, 99, 235); // #2563EB accent strip
-    doc.rect(0, 22, pageWidth, 1.5, "F");
+    doc.rect(0, 24, pageWidth, 1.5, "F");
+
+    let titleX = 14;
+    if (resolvedLogo) {
+      try {
+        doc.setFillColor(255, 255, 255);
+        doc.roundedRect(14, 4, 16, 16, 2.5, 2.5, "F");
+        const format =
+          resolvedLogo.includes("image/jpeg") || resolvedLogo.includes("image/jpg")
+            ? "JPEG"
+            : "PNG";
+        doc.addImage(resolvedLogo, format, 15, 5, 14, 14);
+        titleX = 34;
+      } catch {
+        titleX = 14;
+      }
+    }
 
     doc.setTextColor(255, 255, 255);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(13);
-    doc.text(businessName || "Wholesale CRM", 14, 10.5);
+    doc.setFontSize(14);
+    doc.text(businessName, titleX, 11);
 
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9);
     doc.setTextColor(203, 213, 225);
-    doc.text(reportTitle, 14, 17);
+    doc.text(reportTitle, titleX, 18);
 
     doc.setFontSize(8);
-    doc.text(generatedAt, pageWidth - 14, 10.5, { align: "right" });
-    doc.text(subtitle, pageWidth - 14, 17, { align: "right" });
+    doc.text(generatedAt, pageWidth - 14, 11, { align: "right" });
+    doc.text(subtitle, pageWidth - 14, 18, { align: "right" });
+
+    // Contact & Address Strip
+    if (address || phones.length > 0) {
+      doc.setFillColor(248, 250, 252);
+      doc.rect(0, 25.5, pageWidth, 8.5, "F");
+      doc.setDrawColor(226, 232, 240);
+      doc.line(0, 34, pageWidth, 34);
+
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8);
+      doc.setTextColor(71, 85, 105);
+      if (address) {
+        const clippedAddr =
+          address.length > 75 ? `${address.slice(0, 72)}...` : address;
+        doc.text(`Address: ${clippedAddr}`, 14, 31);
+      }
+      if (phones.length > 0) {
+        doc.text(
+          `Mob: ${phones.join("  |  ")}`,
+          address ? pageWidth - 14 : 14,
+          31,
+          address ? { align: "right" } : undefined
+        );
+      }
+    }
 
     // Footer
     doc.setDrawColor(226, 232, 240);
-    doc.line(14, pageHeight - 14, pageWidth - 14, pageHeight - 14);
+    doc.line(14, pageHeight - 15, pageWidth - 14, pageHeight - 15);
     doc.setTextColor(100, 116, 139);
-    doc.setFontSize(8);
-    doc.text(
-      `${businessName || "Wholesale CRM"} • Confidential Business Report`,
-      14,
-      pageHeight - 8.5
-    );
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.8);
+
+    const footerLeft = [
+      businessName,
+      phones.length > 0 ? `Ph: ${phones.join(", ")}` : "",
+      address || "",
+    ]
+      .filter(Boolean)
+      .join("  •  ");
+    const clippedFooter =
+      footerLeft.length > 105 ? `${footerLeft.slice(0, 102)}...` : footerLeft;
+
+    doc.text(clippedFooter, 14, pageHeight - 9);
     doc.text(
       `Page ${i} of ${pageCount}`,
       pageWidth - 14,
-      pageHeight - 8.5,
+      pageHeight - 9,
       { align: "right" }
     );
   }
@@ -218,10 +346,10 @@ export async function exportPurchasesToExcel(
   );
 }
 
-export function exportPurchasesToPDF(
+export async function exportPurchasesToPDF(
   purchases: Purchase[],
   filename = "purchases-export.pdf",
-  businessName = "Wholesale CRM"
+  branding: string | PdfBranding = "Wholesale CRM"
 ) {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const totalAmt = purchases.reduce((sum, p) => sum + p.total_amount, 0);
@@ -230,8 +358,8 @@ export function exportPurchasesToPDF(
   const totalPcs = purchases.reduce((sum, p) => sum + p.pcs, 0);
 
   autoTable(doc, {
-    startY: 30,
-    margin: { top: 30, bottom: 20 },
+    startY: 38,
+    margin: { top: 38, bottom: 22 },
     head: [["Date", "Product", "Buyer", "Rate", "PCS", "Total", "Paid", "Balance"]],
     body: purchases.map((p) => [
       p.date,
@@ -246,7 +374,7 @@ export function exportPurchasesToPDF(
     foot: [
       [
         "TOTAL",
-        `${purchases.length} entries`,
+        purchases.length === 1 ? "1 entry" : `${purchases.length} entries`,
         "",
         "",
         String(totalPcs),
@@ -255,9 +383,10 @@ export function exportPurchasesToPDF(
         formatPDFINR(totalBal),
       ],
     ],
-    styles: { fontSize: 7.5, cellPadding: 2 },
+    styles: { fontSize: 8, cellPadding: 2.5 },
     headStyles: { fillColor: [37, 99, 235] },
     footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: "bold" },
+    didParseCell: alignNumericHeaders([3, 4, 5, 6, 7]),
     columnStyles: {
       3: { halign: "right" },
       4: { halign: "right" },
@@ -267,9 +396,9 @@ export function exportPurchasesToPDF(
     },
   });
 
-  addPDFHeaderAndFooter(
+  await addPDFHeaderAndFooter(
     doc,
-    businessName,
+    branding,
     "Purchases Report",
     `Entries: ${purchases.length} | PCS: ${totalPcs}`
   );
@@ -351,10 +480,10 @@ export async function exportSalesToExcel(
   );
 }
 
-export function exportSalesToPDF(
+export async function exportSalesToPDF(
   sales: Sale[],
   filename = "sales-export.pdf",
-  businessName = "Wholesale CRM"
+  branding: string | PdfBranding = "Wholesale CRM"
 ) {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const totalAmt = sales.reduce((sum, s) => sum + s.total_amount, 0);
@@ -363,8 +492,8 @@ export function exportSalesToPDF(
   const totalPcs = sales.reduce((sum, s) => sum + s.pcs, 0);
 
   autoTable(doc, {
-    startY: 30,
-    margin: { top: 30, bottom: 20 },
+    startY: 38,
+    margin: { top: 38, bottom: 22 },
     head: [["Date", "Product", "Customer", "Rate", "PCS", "Total", "Paid", "Balance"]],
     body: sales.map((s) => [
       s.date,
@@ -379,7 +508,7 @@ export function exportSalesToPDF(
     foot: [
       [
         "TOTAL",
-        `${sales.length} entries`,
+        sales.length === 1 ? "1 entry" : `${sales.length} entries`,
         "",
         "",
         String(totalPcs),
@@ -388,9 +517,10 @@ export function exportSalesToPDF(
         formatPDFINR(totalBal),
       ],
     ],
-    styles: { fontSize: 7.5, cellPadding: 2 },
+    styles: { fontSize: 8, cellPadding: 2.5 },
     headStyles: { fillColor: [22, 163, 74] },
     footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: "bold" },
+    didParseCell: alignNumericHeaders([3, 4, 5, 6, 7]),
     columnStyles: {
       3: { halign: "right" },
       4: { halign: "right" },
@@ -400,9 +530,9 @@ export function exportSalesToPDF(
     },
   });
 
-  addPDFHeaderAndFooter(
+  await addPDFHeaderAndFooter(
     doc,
-    businessName,
+    branding,
     "Sales Report",
     `Entries: ${sales.length} | PCS: ${totalPcs}`
   );
@@ -468,17 +598,17 @@ export async function exportExpensesToExcel(
   );
 }
 
-export function exportExpensesToPDF(
+export async function exportExpensesToPDF(
   expenses: Expense[],
   filename = "expenses-export.pdf",
-  businessName = "Wholesale CRM"
+  branding: string | PdfBranding = "Wholesale CRM"
 ) {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const totalAmt = expenses.reduce((sum, e) => sum + e.amount, 0);
 
   autoTable(doc, {
-    startY: 30,
-    margin: { top: 30, bottom: 20 },
+    startY: 38,
+    margin: { top: 38, bottom: 22 },
     head: [["Date", "Category", "Description", "Amount", "Method", "Notes"]],
     body: expenses.map((e) => [
       e.date,
@@ -489,19 +619,27 @@ export function exportExpensesToPDF(
       e.notes || "-",
     ]),
     foot: [
-      ["TOTAL", `${expenses.length} entries`, "", formatPDFINR(totalAmt), "", ""],
+      [
+        "TOTAL",
+        expenses.length === 1 ? "1 entry" : `${expenses.length} entries`,
+        "",
+        formatPDFINR(totalAmt),
+        "",
+        "",
+      ],
     ],
     styles: { fontSize: 8.5, cellPadding: 2.5 },
     headStyles: { fillColor: [245, 158, 11] },
     footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: "bold" },
+    didParseCell: alignNumericHeaders([3]),
     columnStyles: {
       3: { halign: "right" },
     },
   });
 
-  addPDFHeaderAndFooter(
+  await addPDFHeaderAndFooter(
     doc,
-    businessName,
+    branding,
     "Expenses Report",
     `Entries: ${expenses.length} | Total: ${formatPDFINR(totalAmt)}`
   );
@@ -567,10 +705,10 @@ export async function exportSavingsToExcel(
   );
 }
 
-export function exportSavingsToPDF(
+export async function exportSavingsToPDF(
   savings: Saving[],
   filename = "savings-export.pdf",
-  businessName = "Wholesale CRM"
+  branding: string | PdfBranding = "Wholesale CRM"
 ) {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const net = savings.reduce(
@@ -579,8 +717,8 @@ export function exportSavingsToPDF(
   );
 
   autoTable(doc, {
-    startY: 30,
-    margin: { top: 30, bottom: 20 },
+    startY: 38,
+    margin: { top: 38, bottom: 22 },
     head: [["Date", "Type", "Bank / Account", "Amount", "Notes"]],
     body: savings.map((s) => [
       s.date,
@@ -590,19 +728,26 @@ export function exportSavingsToPDF(
       s.notes || "-",
     ]),
     foot: [
-      ["NET SAVED", `${savings.length} entries`, "", formatPDFINR(net), ""],
+      [
+        "NET SAVED",
+        savings.length === 1 ? "1 entry" : `${savings.length} entries`,
+        "",
+        formatPDFINR(net),
+        "",
+      ],
     ],
     styles: { fontSize: 8.5, cellPadding: 2.5 },
     headStyles: { fillColor: [37, 99, 235] },
     footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: "bold" },
+    didParseCell: alignNumericHeaders([3]),
     columnStyles: {
       3: { halign: "right" },
     },
   });
 
-  addPDFHeaderAndFooter(
+  await addPDFHeaderAndFooter(
     doc,
-    businessName,
+    branding,
     "Bank Savings Report",
     `Entries: ${savings.length} | Net Saved: ${formatPDFINR(net)}`
   );
@@ -733,17 +878,17 @@ export async function exportFullReportToExcel(
   );
 }
 
-export function exportFullReportToPDF(
+export async function exportFullReportToPDF(
   report: ReportData,
   periodLabel: string,
   filename = "wholesale-crm-report.pdf",
-  businessName = "Wholesale CRM"
+  branding: string | PdfBranding = "Wholesale CRM"
 ) {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
 
   autoTable(doc, {
-    startY: 30,
-    margin: { top: 30, bottom: 20 },
+    startY: 38,
+    margin: { top: 38, bottom: 22 },
     head: [["Summary Metric", "Value"]],
     body: [
       ["Total Sales", formatPDFINR(report.summary.totalSales)],
@@ -880,11 +1025,162 @@ export function exportFullReportToPDF(
     });
   }
 
-  addPDFHeaderAndFooter(
+  await addPDFHeaderAndFooter(
     doc,
-    businessName,
+    branding,
     "Business Report",
     `Period: ${periodLabel}`
   );
   doc.save(filename);
+}
+
+export function buildWhatsAppShareUrl(options: {
+  phone?: string;
+  message: string;
+}): string {
+  const digits = (options.phone ?? "").replace(/\D/g, "");
+  const normalized =
+    digits.length === 10 ? `91${digits}` : digits.length > 10 ? digits : "";
+  const encoded = encodeURIComponent(options.message);
+  return normalized
+    ? `https://wa.me/${normalized}?text=${encoded}`
+    : `https://wa.me/?text=${encoded}`;
+}
+
+export async function exportTradeInvoicePDF(options: {
+  mode: "sale" | "purchase";
+  record: Sale | Purchase;
+  branding: string | PdfBranding;
+}) {
+  const { mode, record, branding } = options;
+  const isPurchase = mode === "purchase";
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const title = isPurchase ? "Purchase Bill / Receipt" : "Sales Invoice";
+  const partyLabel = isPurchase ? "Buyer" : "Customer";
+  const partyName = isPurchase
+    ? (record as Purchase).buyer_name || "-"
+    : (record as Sale).customer_name || "-";
+  const rate = isPurchase
+    ? (record as Purchase).purchase_rate
+    : (record as Sale).sale_rate;
+  const refId = isPurchase
+    ? (record as Purchase).purchase_id
+    : (record as Sale).sale_id;
+
+  // Details Card
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(226, 232, 240);
+  doc.roundedRect(14, 39, 182, 20, 2, 2, "FD");
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  doc.setTextColor(100, 116, 139);
+  doc.text(isPurchase ? "SUPPLIER / BUYER" : "BILLED TO", 18, 45);
+  doc.text("INVOICE DETAILS", 192, 45, { align: "right" });
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`${partyLabel}: ${partyName}`, 18, 51);
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.setTextColor(71, 85, 105);
+  doc.text(`Shop: ${record.shop || "Shop 1"}`, 18, 56);
+  doc.text(
+    `Date: ${record.date}   |   Ref: #${refId.slice(0, 8).toUpperCase()}`,
+    192,
+    51,
+    { align: "right" }
+  );
+
+  autoTable(doc, {
+    startY: 65,
+    margin: { top: 38, bottom: 22 },
+    head: [["#", "Product Description", "Rate", "Qty (PCS)", "Total Amount"]],
+    body: [
+      [
+        "1",
+        record.product_name || "-",
+        formatPDFINR(rate),
+        String(record.pcs),
+        formatPDFINR(record.total_amount),
+      ],
+    ],
+    styles: { fontSize: 9.5, cellPadding: 3.5 },
+    headStyles: { fillColor: isPurchase ? [37, 99, 235] : [22, 163, 74] },
+    didParseCell: alignNumericHeaders([2, 3, 4]),
+    columnStyles: {
+      0: { halign: "center", cellWidth: 12 },
+      2: { halign: "right" },
+      3: { halign: "right" },
+      4: { halign: "right", fontStyle: "bold" },
+    },
+  });
+
+  const finalY =
+    ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable
+      ?.finalY ?? 95) + 8;
+
+  const hasDue = (record.balance_amount || 0) > 0;
+
+  autoTable(doc, {
+    startY: finalY,
+    margin: { left: 112, right: 14 },
+    body: [
+      ["Total Amount", formatPDFINR(record.total_amount)],
+      ["Paid Amount", formatPDFINR(record.paid_amount || 0)],
+      [
+        "Balance Due",
+        hasDue ? formatPDFINR(record.balance_amount || 0) : "PAID / SETTLED",
+      ],
+    ],
+    styles: { fontSize: 9.5, cellPadding: 3 },
+    columnStyles: {
+      0: { fontStyle: "bold", textColor: [71, 85, 105] },
+      1: {
+        halign: "right",
+        fontStyle: "bold",
+        textColor: [15, 23, 42],
+      },
+    },
+    didParseCell: (data) => {
+      if (data.row.index === 2 && data.column.index === 1) {
+        data.cell.styles.textColor = hasDue ? [220, 38, 38] : [22, 163, 74];
+      }
+    },
+    theme: "grid",
+  });
+
+  const afterSummaryY =
+    ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable
+      ?.finalY ?? finalY + 30) + 12;
+
+  if (record.notes) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(71, 85, 105);
+    doc.text(`Notes: ${record.notes}`, 14, afterSummaryY);
+  }
+
+  doc.setFont("helvetica", "italic");
+  doc.setFontSize(8.5);
+  doc.setTextColor(100, 116, 139);
+  doc.text(
+    "Thank you for your business!",
+    14,
+    afterSummaryY + (record.notes ? 8 : 0)
+  );
+  doc.setFont("helvetica", "normal");
+  doc.text("Authorized Signatory", 196, afterSummaryY + (record.notes ? 8 : 0), {
+    align: "right",
+  });
+
+  await addPDFHeaderAndFooter(
+    doc,
+    branding,
+    title,
+    `Shop: ${record.shop || "Shop 1"}`
+  );
+  doc.save(`${mode}-${record.date}-${refId.slice(0, 8)}.pdf`);
 }

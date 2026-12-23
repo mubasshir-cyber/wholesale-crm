@@ -150,6 +150,15 @@ export async function listPartyLedger(options?: {
   });
 }
 
+export async function getPartyBalance(
+  partyType: PartyType,
+  partyId: string
+): Promise<number> {
+  const list = await listPartiesWithBalances(partyType);
+  const found = list.find((p) => p.party_id === partyId);
+  return found ? found.balance : 0;
+}
+
 export async function listPartiesWithBalances(
   partyType: PartyType
 ): Promise<PartyWithBalance[]> {

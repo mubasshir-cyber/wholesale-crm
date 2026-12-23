@@ -5,6 +5,7 @@ import {
   handleApiError,
   requireAdminApi,
 } from "@/lib/auth/api-response";
+import { proxyToBackend } from "@/lib/backend-proxy";
 import {
   getPurchaseById,
   softDeletePurchase,
@@ -24,6 +25,9 @@ export async function GET(
   const authError = await requireAdminApi(req);
   if (authError) return authError;
 
+  const proxied = await proxyToBackend(req);
+  if (proxied) return proxied;
+
   try {
     const { id } = await context.params;
     const item = await getPurchaseById(id);
@@ -40,6 +44,9 @@ export async function PUT(
 ) {
   const authError = await requireAdminApi(req);
   if (authError) return authError;
+
+  const proxied = await proxyToBackend(req);
+  if (proxied) return proxied;
 
   try {
     const { id } = await context.params;
@@ -111,6 +118,9 @@ export async function DELETE(
 ) {
   const authError = await requireAdminApi(req);
   if (authError) return authError;
+
+  const proxied = await proxyToBackend(req);
+  if (proxied) return proxied;
 
   try {
     const { id } = await context.params;

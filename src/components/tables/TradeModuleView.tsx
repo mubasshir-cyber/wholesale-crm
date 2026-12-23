@@ -10,6 +10,8 @@ import {
   Trash2,
   FileSpreadsheet,
   FileText,
+  FileDown,
+  MessageCircle,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -59,10 +61,12 @@ import {
   setClientCache,
 } from "@/lib/client-cache";
 import {
+  buildWhatsAppShareUrl,
   exportPurchasesToExcel,
   exportPurchasesToPDF,
   exportSalesToExcel,
   exportSalesToPDF,
+  exportTradeInvoicePDF,
 } from "@/lib/exports/export-utils";
 import { purchaseSchema } from "@/lib/validations/purchase";
 import { saleSchema } from "@/lib/validations/sale";
@@ -92,6 +96,7 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
 
   const [records, setRecords] = React.useState<(Purchase | Sale)[]>([]);
   const [allPurchases, setAllPurchases] = React.useState<Purchase[]>([]);
+  const [allSales, setAllSales] = React.useState<Sale[]>([]);
   const [parties, setParties] = React.useState<PartyWithBalance[]>([]);
   const [suggestions, setSuggestions] = React.useState<string[]>([]);
 
@@ -102,6 +107,7 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
   const [selectedParty, setSelectedParty] =
     React.useState<PartyWithBalance | null>(null);
   const [payingNow, setPayingNow] = React.useState<string>("");
+  const [advanceConfirmed, setAdvanceConfirmed] = React.useState(false);
   const [paymentMethod, setPaymentMethod] = React.useState<string>("Cash");
   const [itemShop, setItemShop] = React.useState<string>("Shop 1");
   const partyBoxRef = React.useRef<HTMLDivElement>(null);
@@ -141,6 +147,25 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
     (Number(watchRate) || 0) * (Number(watchPcs) || 0)
   );
 
+  const payingNowNum = roundCurrency(Number(payingNow) || 0);
+  const partyPrevBalance = selectedParty?.balance ?? 0;
+  const totalPayable = editingItem
+    ? Math.max(0, liveTotal)
+    : Math.max(0, roundCurrency(partyPrevBalance + liveTotal));
+  const extraAdvanceAmount =
+    partySearch.trim().length > 0 && payingNowNum > totalPayable
+      ? roundCurrency(payingNowNum - totalPayable)
+      : 0;
+  const netRemainingBalance = editingItem
+    ? roundCurrency(liveTotal - payingNowNum)
+    : roundCurrency(partyPrevBalance + liveTotal - payingNowNum);
+
+  React.useEffect(() => {
+    if (extraAdvanceAmount <= 0 && advanceConfirmed) {
+      setAdvanceConfirmed(false);
+    }
+  }, [extraAdvanceAmount, advanceConfirmed]);
+
   React.useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
       if (
@@ -175,6 +200,9 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
     const cachedPurchases = isPurchase
       ? null
       : getClientCache<Purchase[]>("/api/purchases");
+    const cachedSales = isPurchase
+      ? getClientCache<Sale[]>("/api/sales")
+      : null;
 
     const partyEndpoint = isPurchase
       ? "/api/parties?type=buyer"
@@ -188,6 +216,9 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
       if (cachedPurchases) {
         setAllPurchases(cachedPurchases);
       }
+      if (cachedSales) {
+        setAllSales(cachedSales);
+      }
       setLoading(false);
     } else {
       setLoading(true);
@@ -195,10 +226,10 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
 
     setError(null);
     try {
-      const [listRes, prodRes, purchasesRes, partyRes] = await Promise.all([
+      const [listRes, prodRes, counterRes, partyRes] = await Promise.all([
         fetch(endpoint),
         fetch("/api/products"),
-        isPurchase ? Promise.resolve(null) : fetch("/api/purchases"),
+        fetch(isPurchase ? "/api/sales" : "/api/purchases"),
         fetch(partyEndpoint),
       ]);
 
@@ -210,11 +241,16 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
       setRecords(nextList);
       setClientCache(endpoint, nextList);
 
-      if (purchasesRes && purchasesRes.ok) {
-        const purJson = await purchasesRes.json();
-        if (purJson.success && Array.isArray(purJson.data)) {
-          setClientCache("/api/purchases", purJson.data);
-          setAllPurchases(purJson.data as Purchase[]);
+      if (counterRes && counterRes.ok) {
+        const counterJson = await counterRes.json();
+        if (counterJson.success && Array.isArray(counterJson.data)) {
+          if (isPurchase) {
+            setClientCache("/api/sales", counterJson.data);
+            setAllSales(counterJson.data as Sale[]);
+          } else {
+            setClientCache("/api/purchases", counterJson.data);
+            setAllPurchases(counterJson.data as Purchase[]);
+          }
         }
       }
 
@@ -310,28 +346,23 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
   }, [filteredRecords]);
 
   const totalPurchasedPcs = React.useMemo(() => {
-    if (isPurchase) return 0;
-    return allPurchases
+    const source = isPurchase ? records : allPurchases;
+    return source
       .filter((p) => activeShop === "all" || (p.shop || "Shop 1") === activeShop)
       .reduce((sum, p) => sum + (Number(p.pcs) || 0), 0);
-  }, [isPurchase, allPurchases, activeShop]);
+  }, [isPurchase, records, allPurchases, activeShop]);
 
-  const totalAllSoldPcs = React.useMemo(
-    () =>
-      isPurchase
-        ? 0
-        : records
-          .filter(
-            (r) => activeShop === "all" || (r.shop || "Shop 1") === activeShop
-          )
-          .reduce((sum, r) => sum + (Number(r.pcs) || 0), 0),
-    [isPurchase, records, activeShop]
+  const totalAllSoldPcs = React.useMemo(() => {
+    const source = isPurchase ? allSales : records;
+    return source
+      .filter((r) => activeShop === "all" || (r.shop || "Shop 1") === activeShop)
+      .reduce((sum, r) => sum + (Number(r.pcs) || 0), 0);
+  }, [isPurchase, allSales, records, activeShop]);
+
+  const availableBalancePcs = React.useMemo(
+    () => totalPurchasedPcs - totalAllSoldPcs,
+    [totalPurchasedPcs, totalAllSoldPcs]
   );
-
-  const availableBalancePcs = React.useMemo(() => {
-    if (isPurchase) return 0;
-    return totalPurchasedPcs - totalAllSoldPcs;
-  }, [isPurchase, totalPurchasedPcs, totalAllSoldPcs]);
 
   const modalAvailableBalancePcs = React.useMemo(() => {
     if (isPurchase) return 0;
@@ -354,6 +385,7 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
     setSelectedParty(null);
     setPartySearch("");
     setPayingNow("");
+    setAdvanceConfirmed(false);
     setPaymentMethod("Cash");
     setItemShop(activeShop === "all" ? settings.shops[0] || "Shop 1" : activeShop);
     setTotalAmountInput("0");
@@ -385,6 +417,7 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
     setPartySearch(existingPartyName);
     const existingPaid = item.paid_amount ?? 0;
     setPayingNow(existingPaid > 0 ? String(existingPaid) : "");
+    setAdvanceConfirmed(existingPaid > item.total_amount);
     setPaymentMethod("Cash");
     setItemShop(targetShop);
     const rate = isPurchase
@@ -437,6 +470,12 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
     const safePcs = Number.isFinite(values.pcs) ? values.pcs : 0;
     const resolvedPartyName = selectedParty?.name || partySearch.trim();
     const paidAmt = roundCurrency(Number(payingNow) || 0);
+    if (resolvedPartyName && extraAdvanceAmount > 0 && !advanceConfirmed) {
+      toast.error(
+        "Please confirm whether the extra amount is an Advance Payment or adjust Paying Now."
+      );
+      return;
+    }
     const payload = isPurchase
       ? {
         date: values.date,
@@ -491,8 +530,12 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
     const nowIso = new Date().toISOString();
     const totalAmount = roundCurrency(safeRate * safePcs);
 
+    const advanceAvailable =
+      !editingItem && (selectedParty?.balance ?? 0) < 0
+        ? Math.abs(selectedParty!.balance)
+        : 0;
     const balanceAmt = resolvedPartyName
-      ? roundCurrency(Math.max(0, totalAmount - paidAmt))
+      ? roundCurrency(Math.max(0, totalAmount - advanceAvailable - paidAmt))
       : 0;
 
     const optimisticRecord: Purchase | Sale = isPurchase
@@ -666,19 +709,25 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
             variant="outline"
             size="sm"
             disabled={filteredRecords.length === 0}
-            onClick={() =>
-              isPurchase
+            onClick={() => {
+              const branding = {
+                businessName: activeSettings.business_name,
+                logoUrl: activeSettings.logo_url,
+                address: activeSettings.address,
+                phones: activeSettings.phones,
+              };
+              return isPurchase
                 ? exportPurchasesToPDF(
-                  filteredRecords as Purchase[],
-                  "purchases-export.pdf",
-                  activeSettings.business_name
-                )
+                    filteredRecords as Purchase[],
+                    "purchases-export.pdf",
+                    branding
+                  )
                 : exportSalesToPDF(
-                  filteredRecords as Sale[],
-                  "sales-export.pdf",
-                  activeSettings.business_name
-                )
-            }
+                    filteredRecords as Sale[],
+                    "sales-export.pdf",
+                    branding
+                  );
+            }}
           >
             <FileText className="h-4 w-4 text-[#EF4444]" />
             PDF
@@ -714,27 +763,27 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
             {formatNumber(filteredTotals.pcs)} PCS
           </p>
         </Card>
+        <Card className="p-4">
+          <p className="text-xs font-medium text-[#64748B]">
+            Balance PCS ({activeShop === "all" ? "All Shops" : activeShop})
+          </p>
+          <p
+            className={`mt-1 text-xl font-bold ${availableBalancePcs >= 0 ? "text-[#0F172A]" : "text-[#EF4444]"
+              }`}
+          >
+            {formatNumber(availableBalancePcs)} PCS
+          </p>
+        </Card>
         {!isPurchase && (
           <Card className="p-4">
             <p className="text-xs font-medium text-[#64748B]">
-              Available Balance PCS
+              Matching Entries
             </p>
-            <p
-              className={`mt-1 text-xl font-bold ${availableBalancePcs >= 0 ? "text-[#0F172A]" : "text-[#EF4444]"
-                }`}
-            >
-              {formatNumber(availableBalancePcs)} PCS
+            <p className="mt-1 text-xl font-bold text-[#0F172A]">
+              {formatNumber(filteredRecords.length)}
             </p>
           </Card>
         )}
-        <Card className="p-4">
-          <p className="text-xs font-medium text-[#64748B]">
-            Matching Entries
-          </p>
-          <p className="mt-1 text-xl font-bold text-[#0F172A]">
-            {formatNumber(filteredRecords.length)}
-          </p>
-        </Card>
       </div>
 
       {/* Filters Bar */}
@@ -907,6 +956,97 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
                         <Button
                           variant="ghost"
                           size="icon"
+                          onClick={() =>
+                            exportTradeInvoicePDF({
+                              mode,
+                              record: item,
+                              branding: {
+                                businessName: activeSettings.business_name,
+                                logoUrl: activeSettings.logo_url,
+                                address: activeSettings.address,
+                                phones: activeSettings.phones,
+                              },
+                            })
+                          }
+                          title={isPurchase ? "Download Bill PDF" : "Download Invoice PDF"}
+                        >
+                          <FileDown className="h-3.5 w-3.5 text-[#2563EB]" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => {
+                            const partyName = isPurchase
+                              ? (item as Purchase).buyer_name || ""
+                              : (item as Sale).customer_name || "";
+                            const matchedParty = partyName
+                              ? parties.find(
+                                  (p) =>
+                                    p.name.trim().toLowerCase() ===
+                                      partyName.trim().toLowerCase() &&
+                                    (p.shop || "Shop 1") === (item.shop || "Shop 1")
+                                )
+                              : undefined;
+                            const rate = isPurchase
+                              ? (item as Purchase).purchase_rate
+                              : (item as Sale).sale_rate;
+                            const shopName = item.shop || "Shop 1";
+                            const bizName = activeSettings.business_name || shopName;
+                            const headerLine =
+                              bizName.trim().toLowerCase() === shopName.trim().toLowerCase()
+                                ? `*${bizName}*`
+                                : `*${bizName}* (${shopName})`;
+                            const phonesLine =
+                              activeSettings.phones && activeSettings.phones.length > 0
+                                ? `Ph: ${activeSettings.phones.join(", ")}`
+                                : "";
+                            const addrLine = activeSettings.address?.trim()
+                              ? `Address: ${activeSettings.address.trim()}`
+                              : "";
+                            const balAmt = item.balance_amount || 0;
+                            const statusLine =
+                              balAmt > 0
+                                ? `• *Balance Due: ${formatINR(balAmt)}*`
+                                : `• *Status: Paid / Settled*`;
+                            const msg = [
+                              headerLine,
+                              `*${isPurchase ? "Purchase Bill" : "Sales Invoice"}* · ${formatDisplayDate(item.date)}`,
+                              "",
+                              partyName
+                                ? `Hello *${partyName}*, here are your ${isPurchase ? "bill" : "invoice"} details:`
+                                : `Here are the ${isPurchase ? "bill" : "invoice"} details:`,
+                              "",
+                              `• Product: ${item.product_name || "-"}`,
+                              `• Qty: ${item.pcs} PCS @ ${formatINR(rate)}`,
+                              `• Total Amount: ${formatINR(item.total_amount)}`,
+                              `• Paid Amount: ${formatINR(item.paid_amount || 0)}`,
+                              statusLine,
+                              "",
+                              "Thank you for your business!",
+                              phonesLine,
+                              addrLine,
+                            ]
+                              .filter((line, idx, arr) => {
+                                if (line !== "") return true;
+                                return idx > 0 && arr[idx - 1] !== "";
+                              })
+                              .join("\n");
+                            window.open(
+                              buildWhatsAppShareUrl({
+                                phone: matchedParty?.phone,
+                                message: msg,
+                              }),
+                              "_blank",
+                              "noopener,noreferrer"
+                            );
+                          }}
+                          title="Share on WhatsApp"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5 text-[#16A34A]" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
                           onClick={() => openEditDialog(item)}
                           title={`Edit ${singular}`}
                         >
@@ -1070,6 +1210,7 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
                         setPartySearch("");
                         const existingPaid = editingItem ? editingItem.paid_amount ?? 0 : 0;
                         setPayingNow(existingPaid > 0 ? String(existingPaid) : "");
+                        setAdvanceConfirmed(false);
                       }}
                       className="text-[11px] font-medium text-[#EF4444] hover:underline cursor-pointer"
                     >
@@ -1113,7 +1254,9 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
                           className={`font-semibold tabular-nums ${c.balance > 0 ? "text-[#EF4444]" : "text-[#16A34A]"
                             }`}
                         >
-                          Due: {formatINR(c.balance)}
+                          {c.balance < 0
+                            ? `Advance: ${formatINR(Math.abs(c.balance))}`
+                            : `Due: ${formatINR(c.balance)}`}
                         </span>
                       </button>
                     ))}
@@ -1126,9 +1269,15 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
                   {!editingItem ? (
                     <div className="grid grid-cols-3 gap-2 text-xs">
                       <div className="rounded-md bg-white p-2 border border-[#E2E8F0]">
-                        <p className="text-[#64748B]">Previous Due</p>
-                        <p className="mt-0.5 font-semibold text-[#EF4444] tabular-nums">
-                          {formatINR(selectedParty?.balance ?? 0)}
+                        <p className="text-[#64748B]">
+                          {partyPrevBalance < 0 ? "Previous Advance" : "Previous Due"}
+                        </p>
+                        <p
+                          className={`mt-0.5 font-semibold tabular-nums ${
+                            partyPrevBalance < 0 ? "text-[#16A34A]" : "text-[#EF4444]"
+                          }`}
+                        >
+                          {formatINR(Math.abs(partyPrevBalance))}
                         </p>
                       </div>
                       <div className="rounded-md bg-white p-2 border border-[#E2E8F0]">
@@ -1142,11 +1291,7 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
                       <div className="rounded-md bg-white p-2 border border-[#E2E8F0]">
                         <p className="text-[#64748B]">Total Payable</p>
                         <p className="mt-0.5 font-bold text-[#0F172A] tabular-nums">
-                          {formatINR(
-                            roundCurrency(
-                              (selectedParty?.balance ?? 0) + liveTotal
-                            )
-                          )}
+                          {formatINR(totalPayable)}
                         </p>
                       </div>
                     </div>
@@ -1219,35 +1364,73 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
                     </div>
                   </div>
 
+                  {extraAdvanceAmount > 0 && !advanceConfirmed && (
+                    <div className="rounded-md border border-[#FCD34D] bg-[#FFFBEB] p-3 text-xs space-y-2">
+                      <p className="font-medium text-[#92400E]">
+                        Paying extra{" "}
+                        <span className="font-bold tabular-nums">
+                          {formatINR(extraAdvanceAmount)}
+                        </span>{" "}
+                        above the payable amount. Are you paying this extra amount
+                        as an Advance Payment?
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-7 px-3 text-xs"
+                          onClick={() => setAdvanceConfirmed(true)}
+                        >
+                          Yes, Advance Payment
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-3 text-xs bg-white"
+                          onClick={() => {
+                            setAdvanceConfirmed(false);
+                            setPayingNow(totalPayable > 0 ? String(totalPayable) : "");
+                          }}
+                        >
+                          No
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {extraAdvanceAmount > 0 && advanceConfirmed && (
+                    <div className="flex items-center justify-between rounded-md border border-[#BBF7D0] bg-[#F0FDF4] px-3 py-2 text-xs">
+                      <div>
+                        <span className="font-medium text-[#166534]">
+                          Advance Payment (Extra)
+                        </span>
+                        <p className="text-[11px] text-[#15803D]">
+                          Calculated extra above payable ({formatINR(totalPayable)})
+                        </p>
+                      </div>
+                      <span className="text-sm font-bold text-[#16A34A] tabular-nums">
+                        {formatINR(extraAdvanceAmount)}
+                      </span>
+                    </div>
+                  )}
+
                   <div className="flex items-center justify-between rounded-md bg-white px-3 py-2 border border-[#E2E8F0] text-xs">
                     <span className="font-medium text-[#64748B]">
-                      {editingItem ? "Remaining Bill Balance" : "New Remaining Balance"}
+                      {netRemainingBalance < 0
+                        ? "Advance Balance"
+                        : editingItem
+                          ? "Remaining Bill Balance"
+                          : "New Remaining Balance"}
                     </span>
                     <span
-                      className={`text-sm font-bold tabular-nums ${(editingItem
-                          ? roundCurrency(
-                            Math.max(0, liveTotal - (Number(payingNow) || 0))
-                          )
-                          : roundCurrency(
-                            (selectedParty?.balance ?? 0) +
-                            liveTotal -
-                            (Number(payingNow) || 0)
-                          )) > 0
-                          ? "text-[#EF4444]"
-                          : "text-[#16A34A]"
-                        }`}
+                      className={`text-sm font-bold tabular-nums ${
+                        netRemainingBalance > 0 ? "text-[#EF4444]" : "text-[#16A34A]"
+                      }`}
                     >
-                      {formatINR(
-                        editingItem
-                          ? roundCurrency(
-                            Math.max(0, liveTotal - (Number(payingNow) || 0))
-                          )
-                          : roundCurrency(
-                            (selectedParty?.balance ?? 0) +
-                            liveTotal -
-                            (Number(payingNow) || 0)
-                          )
-                      )}
+                      {netRemainingBalance < 0
+                        ? formatINR(Math.abs(netRemainingBalance))
+                        : formatINR(Math.max(0, netRemainingBalance))}
                     </span>
                   </div>
                 </div>

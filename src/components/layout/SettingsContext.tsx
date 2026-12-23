@@ -117,6 +117,11 @@ export function SettingsProvider({
       ...settings,
       business_name: profile.business_name?.trim() || activeShop,
       logo_url: profile.logo_url?.trim() || settings.logo_url,
+      address: profile.address?.trim() || settings.address || "",
+      phones:
+        profile.phones && profile.phones.length > 0
+          ? profile.phones
+          : settings.phones ?? [],
       expense_categories:
         profile.expense_categories && profile.expense_categories.length > 0
           ? profile.expense_categories

@@ -100,7 +100,10 @@ export async function getPurchaseById(purchaseId: string): Promise<Purchase | nu
   return item.is_deleted ? null : item;
 }
 
-export async function createPurchase(input: PurchaseInput): Promise<Purchase> {
+export async function createPurchase(
+  input: PurchaseInput,
+  advanceAvailable = 0
+): Promise<Purchase> {
   return withWriteLock(async () => {
     const now = getNowISO();
     const rate = roundCurrency(input.purchase_rate);
@@ -109,7 +112,7 @@ export async function createPurchase(input: PurchaseInput): Promise<Purchase> {
     const buyerName = (input.buyer_name ?? "").trim();
     const paidAmount = roundCurrency(input.paid_amount ?? 0);
     const balanceAmount = buyerName
-      ? roundCurrency(Math.max(0, total - paidAmount))
+      ? roundCurrency(Math.max(0, total - advanceAvailable - paidAmount))
       : 0;
 
     const record: Purchase = {

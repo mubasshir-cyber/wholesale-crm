@@ -141,6 +141,8 @@ export const DEFAULT_SHOPS = ["Shop 1", "Shop 2"] as const;
 export const DEFAULT_SETTINGS = {
   business_name: "ZR Collection",
   logo_url: "/logo.svg",
+  address: "",
+  phones: [] as string[],
   currency: DEFAULT_CURRENCY,
   currency_symbol: DEFAULT_CURRENCY_SYMBOL,
   timezone: DEFAULT_TIMEZONE,

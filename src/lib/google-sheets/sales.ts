@@ -130,7 +130,10 @@ export async function getSaleById(saleId: string): Promise<Sale | null> {
   return item.is_deleted ? null : item;
 }
 
-export async function createSale(input: SaleInput): Promise<Sale> {
+export async function createSale(
+  input: SaleInput,
+  advanceAvailable = 0
+): Promise<Sale> {
   return withWriteLock(async () => {
     const rate = roundCurrency(input.sale_rate);
     const pcs = Math.round(input.pcs);
@@ -148,7 +151,7 @@ export async function createSale(input: SaleInput): Promise<Sale> {
     const customerName = (input.customer_name ?? "").trim();
     const paidAmount = roundCurrency(input.paid_amount ?? 0);
     const balanceAmount = customerName
-      ? roundCurrency(Math.max(0, total - paidAmount))
+      ? roundCurrency(Math.max(0, total - advanceAvailable - paidAmount))
       : 0;
 
     const record: Sale = {
