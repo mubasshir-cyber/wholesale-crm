@@ -679,7 +679,7 @@ export function TradeModuleView({ mode }: { mode: TradeMode }) {
             {plural} Management
           </h2>
           <p className="text-xs text-[#64748B]">
-            Record and manage daily {plural.toLowerCase()} stored in Google Sheets.
+            Record and manage daily {plural.toLowerCase()} across your shops.
           </p>
         </div>
 

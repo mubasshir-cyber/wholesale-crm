@@ -9,6 +9,8 @@ import {
   IndianRupee,
   FilePlus2,
   BookOpen,
+  FileText,
+  FileDown,
   MessageCircle,
   X,
 } from "lucide-react";
@@ -57,7 +59,11 @@ import {
   setClientCache,
 } from "@/lib/client-cache";
 import { useAppSettings } from "@/components/layout/SettingsContext";
-import { buildWhatsAppShareUrl } from "@/lib/exports/export-utils";
+import {
+  buildWhatsAppShareUrl,
+  exportPartyLedgerPDF,
+  exportPaymentReceiptPDF,
+} from "@/lib/exports/export-utils";
 import { PAYMENT_METHODS } from "@/config/constants";
 import { partyLedgerSchema, partySchema } from "@/lib/validations/party";
 import type {
@@ -1214,6 +1220,35 @@ export function PartyModuleView({ partyType }: { partyType: PartyType }) {
                 <FilePlus2 className="h-3.5 w-3.5" />
                 Add Bill
               </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={ledgerWithBalance.length === 0}
+                onClick={() => {
+                  const shopName = ledgerParty.shop || "Shop 1";
+                  const shopProf = settings.shop_profiles?.[shopName];
+                  void exportPartyLedgerPDF({
+                    party: ledgerParty,
+                    rows: [...ledgerWithBalance].reverse(),
+                    branding: {
+                      businessName:
+                        shopProf?.business_name?.trim() ||
+                        activeSettings.business_name,
+                      logoUrl:
+                        shopProf?.logo_url?.trim() || activeSettings.logo_url,
+                      address:
+                        shopProf?.address?.trim() || activeSettings.address,
+                      phones:
+                        shopProf?.phones && shopProf.phones.length > 0
+                          ? shopProf.phones
+                          : activeSettings.phones,
+                    },
+                  });
+                }}
+              >
+                <FileText className="h-3.5 w-3.5 text-[#EF4444]" />
+                Statement PDF
+              </Button>
             </div>
           )}
 
@@ -1275,6 +1310,41 @@ export function PartyModuleView({ partyType }: { partyType: PartyType }) {
                       </TableCell>
                       <TableCell className="text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
+                          {row.paidAmt > 0 && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => {
+                                if (!ledgerParty) return;
+                                const shopName = ledgerParty.shop || "Shop 1";
+                                const shopProf =
+                                  settings.shop_profiles?.[shopName];
+                                void exportPaymentReceiptPDF({
+                                  party: ledgerParty,
+                                  row,
+                                  branding: {
+                                    businessName:
+                                      shopProf?.business_name?.trim() ||
+                                      activeSettings.business_name,
+                                    logoUrl:
+                                      shopProf?.logo_url?.trim() ||
+                                      activeSettings.logo_url,
+                                    address:
+                                      shopProf?.address?.trim() ||
+                                      activeSettings.address,
+                                    phones:
+                                      shopProf?.phones &&
+                                      shopProf.phones.length > 0
+                                        ? shopProf.phones
+                                        : activeSettings.phones,
+                                  },
+                                });
+                              }}
+                              title="Download Payment Receipt PDF"
+                            >
+                              <FileDown className="h-3.5 w-3.5 text-[#2563EB]" />
+                            </Button>
+                          )}
                           <Button
                             variant="ghost"
                             size="icon"

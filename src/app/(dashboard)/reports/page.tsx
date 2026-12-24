@@ -392,8 +392,8 @@ export default function ReportsPage() {
           </Card>
 
           {/* Detailed Report Tabs */}
-          <Tabs defaultValue="daily">
-            <TabsList className="no-print">
+          <Tabs defaultValue="daily" className="min-w-0">
+            <TabsList className="no-print max-w-full overflow-x-auto justify-start">
               <TabsTrigger value="daily">
                 Daily Summary ({report.dailySummary.length})
               </TabsTrigger>

@@ -1184,3 +1184,261 @@ export async function exportTradeInvoicePDF(options: {
   );
   doc.save(`${mode}-${record.date}-${refId.slice(0, 8)}.pdf`);
 }
+
+export async function exportPartyLedgerPDF(options: {
+  party: {
+    name: string;
+    phone?: string;
+    address?: string;
+    shop?: string;
+    party_type: "customer" | "buyer";
+    opening_balance: number;
+    total_billed: number;
+    total_paid: number;
+    balance: number;
+  };
+  rows: Array<{
+    date: string;
+    description?: string;
+    prevDue: number;
+    billAmt: number;
+    paidAmt: number;
+    payment_method?: string;
+    runningBalance: number;
+  }>;
+  branding: string | PdfBranding;
+}) {
+  const { party, rows, branding } = options;
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const isCustomer = party.party_type === "customer";
+  const partyLabel = isCustomer ? "Customer" : "Buyer";
+  const title = `${partyLabel} Account Statement`;
+
+  // Party Account Card
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(226, 232, 240);
+  doc.roundedRect(14, 39, 182, 24, 2, 2, "FD");
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`${partyLabel}: ${party.name}`, 18, 46);
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+  const subParts = [
+    `Shop: ${party.shop || "Shop 1"}`,
+    party.phone ? `Ph: ${party.phone}` : "",
+    party.address ? party.address : "",
+  ].filter(Boolean);
+  doc.text(subParts.join("  |  "), 18, 52);
+
+  const balText =
+    party.balance < 0
+      ? `Advance: ${formatPDFINR(Math.abs(party.balance))}`
+      : `Balance Due: ${formatPDFINR(party.balance)}`;
+  doc.text(
+    `Opening: ${formatPDFINR(party.opening_balance)}   |   Billed: ${formatPDFINR(
+      party.total_billed
+    )}   |   Paid: ${formatPDFINR(party.total_paid)}   |   ${balText}`,
+    18,
+    58.5
+  );
+
+  autoTable(doc, {
+    startY: 68,
+    margin: { top: 38, bottom: 22 },
+    head: [["Date", "Description", "Prev Due", "Bill (+)", "Paid (-)", "Method", "Balance"]],
+    body: rows.map((r) => [
+      r.date,
+      r.description || "-",
+      formatPDFINR(r.prevDue),
+      r.billAmt > 0 ? formatPDFINR(r.billAmt) : "-",
+      r.paidAmt > 0 ? formatPDFINR(r.paidAmt) : "-",
+      r.paidAmt > 0 ? r.payment_method || "-" : "-",
+      r.runningBalance < 0
+        ? `Adv: ${formatPDFINR(Math.abs(r.runningBalance))}`
+        : formatPDFINR(r.runningBalance),
+    ]),
+    foot: [
+      [
+        "TOTAL",
+        rows.length === 1 ? "1 entry" : `${rows.length} entries`,
+        "",
+        formatPDFINR(party.total_billed),
+        formatPDFINR(party.total_paid),
+        "",
+        party.balance < 0
+          ? `Adv: ${formatPDFINR(Math.abs(party.balance))}`
+          : formatPDFINR(party.balance),
+      ],
+    ],
+    styles: { fontSize: 7.8, cellPadding: 2.2 },
+    headStyles: { fillColor: isCustomer ? [22, 163, 74] : [37, 99, 235] },
+    footStyles: {
+      fillColor: [241, 245, 249],
+      textColor: [15, 23, 42],
+      fontStyle: "bold",
+    },
+    didParseCell: alignNumericHeaders([2, 3, 4, 6]),
+    columnStyles: {
+      2: { halign: "right" },
+      3: { halign: "right" },
+      4: { halign: "right" },
+      6: { halign: "right", fontStyle: "bold" },
+    },
+  });
+
+  await addPDFHeaderAndFooter(
+    doc,
+    branding,
+    title,
+    `Shop: ${party.shop || "Shop 1"}`
+  );
+  const safeName = party.name.replace(/[^a-zA-Z0-9_-]+/g, "_").toLowerCase();
+  doc.save(`${party.party_type}-statement-${safeName}.pdf`);
+}
+
+export async function exportPaymentReceiptPDF(options: {
+  party: {
+    name: string;
+    phone?: string;
+    address?: string;
+    shop?: string;
+    party_type: "customer" | "buyer";
+  };
+  row: {
+    ledger_id: string;
+    date: string;
+    description?: string;
+    prevDue: number;
+    billAmt: number;
+    paidAmt: number;
+    payment_method?: string;
+    notes?: string;
+    runningBalance: number;
+  };
+  branding: string | PdfBranding;
+}) {
+  const { party, row, branding } = options;
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const isCustomer = party.party_type === "customer";
+  const partyLabel = isCustomer ? "Received From" : "Paid To";
+  const refCode = row.ledger_id.slice(0, 8).toUpperCase();
+
+  // Receipt Info Card
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(226, 232, 240);
+  doc.roundedRect(14, 39, 182, 22, 2, 2, "FD");
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  doc.setTextColor(100, 116, 139);
+  doc.text(partyLabel.toUpperCase(), 18, 45);
+  doc.text("RECEIPT DETAILS", 192, 45, { align: "right" });
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  doc.setTextColor(15, 23, 42);
+  doc.text(party.name, 18, 51.5);
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+  const subInfo = [
+    `Shop: ${party.shop || "Shop 1"}`,
+    party.phone ? `Ph: ${party.phone}` : "",
+    party.address ? party.address : "",
+  ]
+    .filter(Boolean)
+    .join("  |  ");
+  doc.text(subInfo, 18, 57);
+  doc.text(`Date: ${row.date}   |   Receipt: #${refCode}`, 192, 51.5, {
+    align: "right",
+  });
+
+  const bodyRows: [string, string][] = [
+    ["Description", row.description || "Payment"],
+    ["Payment Method", row.payment_method || "Cash"],
+    [
+      "Previous Balance",
+      row.prevDue < 0
+        ? `Adv: ${formatPDFINR(Math.abs(row.prevDue))}`
+        : formatPDFINR(row.prevDue),
+    ],
+  ];
+  if (row.billAmt > 0) {
+    bodyRows.push(["Bill Amount (+)", formatPDFINR(row.billAmt)]);
+  }
+  bodyRows.push(["Amount Paid (-)", formatPDFINR(row.paidAmt)]);
+  bodyRows.push([
+    row.runningBalance < 0 ? "Advance Balance" : "Remaining Balance",
+    row.runningBalance < 0
+      ? formatPDFINR(Math.abs(row.runningBalance))
+      : row.runningBalance > 0
+        ? formatPDFINR(row.runningBalance)
+        : "SETTLED (Rs. 0.00)",
+  ]);
+
+  autoTable(doc, {
+    startY: 68,
+    margin: { top: 38, bottom: 22 },
+    head: [["Payment Summary", "Details"]],
+    body: bodyRows,
+    styles: { fontSize: 10, cellPadding: 3.5 },
+    headStyles: { fillColor: isCustomer ? [22, 163, 74] : [37, 99, 235] },
+    didParseCell: (data) => {
+      if (data.section === "head" && data.column.index === 1) {
+        data.cell.styles.halign = "right";
+      }
+      if (data.section === "body" && data.row.index === bodyRows.length - 2 && data.column.index === 1) {
+        data.cell.styles.textColor = [22, 163, 74];
+        data.cell.styles.fontStyle = "bold";
+      }
+      if (data.section === "body" && data.row.index === bodyRows.length - 1 && data.column.index === 1) {
+        data.cell.styles.fontStyle = "bold";
+        data.cell.styles.textColor =
+          row.runningBalance > 0 ? [220, 38, 38] : [22, 163, 74];
+      }
+    },
+    columnStyles: {
+      0: { fontStyle: "bold", textColor: [71, 85, 105] },
+      1: { halign: "right", textColor: [15, 23, 42] },
+    },
+    theme: "grid",
+  });
+
+  const finalY =
+    ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable
+      ?.finalY ?? 130) + 12;
+
+  if (row.notes) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(71, 85, 105);
+    doc.text(`Notes: ${row.notes}`, 14, finalY);
+  }
+
+  doc.setFont("helvetica", "italic");
+  doc.setFontSize(8.5);
+  doc.setTextColor(100, 116, 139);
+  doc.text(
+    "Thank you for your payment!",
+    14,
+    finalY + (row.notes ? 8 : 0)
+  );
+  doc.setFont("helvetica", "normal");
+  doc.text("Authorized Signatory", 196, finalY + (row.notes ? 8 : 0), {
+    align: "right",
+  });
+
+  await addPDFHeaderAndFooter(
+    doc,
+    branding,
+    "Payment Receipt",
+    `Shop: ${party.shop || "Shop 1"}`
+  );
+  const safeName = party.name.replace(/[^a-zA-Z0-9_-]+/g, "_").toLowerCase();
+  doc.save(`receipt-${safeName}-${row.date}-${refCode}.pdf`);
+}

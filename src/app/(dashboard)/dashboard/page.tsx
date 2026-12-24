@@ -167,9 +167,6 @@ export default function DashboardPage() {
           <h2 className="text-lg font-semibold text-[#0F172A]">
             Business Overview{activeShop !== "all" ? ` - ${activeShop}` : " (All Shops)"}
           </h2>
-          <p className="text-xs text-[#64748B]">
-            Real-time wholesale performance metrics calculated from Google Sheets.
-          </p>
         </div>
 
         <DateRangeFilter
@@ -193,7 +190,7 @@ export default function DashboardPage() {
       ) : (
         <>
           {/* Top Summary Cards */}
-          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
             <Card className="p-5">
               <div className="flex items-center justify-between">
                 <p className="text-xs font-medium text-[#64748B]">Total Sales</p>
@@ -348,6 +345,37 @@ export default function DashboardPage() {
                 </Badge>
                 <span className="truncate">Sales − (Buy + Exp)</span>
               </div>
+              {summary.balancePcs > 0 && (
+                <p
+                  className={`mt-1 text-[11px] font-medium tabular-nums truncate ${
+                    summary.cashStyleSurplus < 0
+                      ? "text-[#EF4444]"
+                      : "text-[#64748B]"
+                  }`}
+                  title={
+                    summary.cashStyleSurplus < 0
+                      ? `Sell remaining ${formatNumber(summary.balancePcs)} PCS at ${formatINR(
+                          roundCurrency(
+                            Math.abs(summary.cashStyleSurplus) /
+                              summary.balancePcs
+                          )
+                        )}/PCS to cover Purchases + Expenses`
+                      : `Profit / Balance PCS (${formatNumber(summary.balancePcs)} PCS)`
+                  }
+                >
+                  {summary.cashStyleSurplus < 0
+                    ? `Break-even: ${formatINR(
+                        roundCurrency(
+                          Math.abs(summary.cashStyleSurplus) / summary.balancePcs
+                        )
+                      )} / PCS`
+                    : `Avg / Bal PCS: ${formatINR(
+                        roundCurrency(
+                          summary.cashStyleSurplus / summary.balancePcs
+                        )
+                      )} / PCS`}
+                </p>
+              )}
             </Card>
 
             <Card className="col-span-2 p-4 sm:col-span-1 sm:p-5">

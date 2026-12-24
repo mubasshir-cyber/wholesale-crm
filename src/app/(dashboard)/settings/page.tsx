@@ -126,7 +126,7 @@ export default function SettingsPage() {
     try {
       const dataUrl = await resizeImageToDataUrl(file);
       if (dataUrl.length > 45000) {
-        toast.error("Image is too complex for Google Sheets. Try a simpler logo.");
+        toast.error("Image is too large. Please try a smaller logo.");
         return;
       }
       setLogoUrl(dataUrl);
@@ -223,7 +223,7 @@ export default function SettingsPage() {
     try {
       const dataUrl = await resizeImageToDataUrl(file);
       if (dataUrl.length > 45000) {
-        toast.error("Image is too complex for Google Sheets. Try a simpler logo.");
+        toast.error("Image is too large. Please try a smaller logo.");
         return;
       }
       updateShopProfile(shopName, { logo_url: dataUrl });
@@ -659,7 +659,7 @@ export default function SettingsPage() {
               <CardHeader>
                 <CardTitle>Business Profile &amp; Logo</CardTitle>
                 <CardDescription>
-                  Stored in the Settings tab of your Google Spreadsheet and reflected across the app.
+                  Saved in your Settings and reflected across the app and all PDF/Excel exports.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
