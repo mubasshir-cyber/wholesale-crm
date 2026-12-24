@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Calculator, X, Copy, Check, Delete } from "lucide-react";
+import { Calculator, X, Copy, Check, Delete, Volume2, VolumeX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -28,6 +28,47 @@ export function SmartCalculator() {
   const [open, setOpen] = React.useState(false);
   const [tab, setTab] = React.useState<CalcTab>("calc");
   const [copied, setCopied] = React.useState(false);
+  const [soundOn, setSoundOn] = React.useState(true);
+  const audioCtxRef = React.useRef<AudioContext | null>(null);
+
+  function triggerFeedback(kind: "digit" | "op" | "eq" | "clear" = "digit") {
+    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+      try {
+        navigator.vibrate(kind === "eq" || kind === "clear" ? 18 : 10);
+      } catch {
+        // Ignore unsupported environments
+      }
+    }
+    if (!soundOn || typeof window === "undefined") return;
+    try {
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (!Ctx) return;
+      if (!audioCtxRef.current) {
+        audioCtxRef.current = new Ctx();
+      }
+      const ctx = audioCtxRef.current;
+      if (ctx.state === "suspended") {
+        void ctx.resume();
+      }
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.value =
+        kind === "eq" ? 1050 : kind === "op" ? 680 : kind === "clear" ? 520 : 880;
+      const now = ctx.currentTime;
+      gain.gain.setValueAtTime(0.045, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.025);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.028);
+    } catch {
+      // Ignore audio errors
+    }
+  }
 
   // Standard Calc state
   const [expr, setExpr] = React.useState("");
@@ -45,21 +86,25 @@ export function SmartCalculator() {
 
   function handleKeyPress(key: string) {
     if (key === "C") {
+      triggerFeedback("clear");
       setExpr("");
       setResult("0");
       return;
     }
     if (key === "DEL") {
+      triggerFeedback("clear");
       setExpr((prev) => prev.slice(0, -1));
       return;
     }
     if (key === "=") {
+      triggerFeedback("eq");
       if (!expr) return;
       const out = evalBasicExpression(expr);
       setResult(out);
       if (out !== "Error") setExpr(out);
       return;
     }
+    triggerFeedback(["÷", "×", "-", "+", "%"].includes(key) ? "op" : "digit");
     setExpr((prev) => prev + key);
   }
 
@@ -110,14 +155,29 @@ export function SmartCalculator() {
               <Calculator className="h-4 w-4 text-[#60A5FA]" />
               <span className="text-xs font-semibold">Smart Calculator</span>
             </div>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="rounded-md p-1 text-[#94A3B8] hover:bg-white/10 hover:text-white cursor-pointer"
-              aria-label="Close calculator"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setSoundOn((s) => !s)}
+                className="rounded-md p-1 text-[#94A3B8] hover:bg-white/10 hover:text-white cursor-pointer"
+                title={soundOn ? "Mute key sound" : "Enable key sound"}
+                aria-label={soundOn ? "Mute key sound" : "Enable key sound"}
+              >
+                {soundOn ? (
+                  <Volume2 className="h-3.5 w-3.5" />
+                ) : (
+                  <VolumeX className="h-3.5 w-3.5" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="rounded-md p-1 text-[#94A3B8] hover:bg-white/10 hover:text-white cursor-pointer"
+                aria-label="Close calculator"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
 
           {/* Mode Tabs */}
@@ -180,7 +240,7 @@ export function SmartCalculator() {
                       key={btn}
                       type="button"
                       onClick={() => handleKeyPress(btn)}
-                      className={`flex h-9 items-center justify-center rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      className={`flex h-9 items-center justify-center rounded-lg text-xs font-semibold transition active:scale-95 cursor-pointer ${
                         isEq
                           ? "bg-[#2563EB] text-white hover:bg-[#1D4ED8]"
                           : isOp
